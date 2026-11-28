@@ -41,7 +41,23 @@ test("common screening stage renders questions and written responses", async ({ 
     await expect(group).toHaveCSS("opacity", "1");
     await expect(group.locator(".question-prompt")).toBeVisible();
   }
-  await expect(page.locator(".written-section textarea")).toHaveCount(3);
+  const writtenSection = page.locator(".written-section");
+  await expect(writtenSection).toBeVisible();
+  const writtenFields = writtenSection.locator("label.form-field");
+  await expect(writtenFields).toHaveCount(3);
+  const writtenTextareas = writtenSection.locator("textarea");
+  await expect(writtenTextareas).toHaveCount(3);
+  const viewport = page.viewportSize();
+  for (const textarea of await writtenTextareas.all()) {
+    await expect(textarea).toBeVisible();
+    await expect(textarea).toHaveCSS("border-style", "solid");
+    await expect(textarea).toHaveCSS("border-radius", "8px");
+    const bounds = await textarea.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(viewport).not.toBeNull();
+    expect(bounds!.width).toBeGreaterThan(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.width + 1);
+  }
   await expect(page.getByRole("button", { name: /Start general screening/i })).toBeVisible();
 });
 

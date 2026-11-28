@@ -149,3 +149,36 @@
   .question-fieldset .answer-option { padding: 12px 11px; }
   .question-fieldset .answer-text { font-size: 11px; }
 }
+
+
+/* Written screening responses: constrain and visibly frame only these text fields. */
+.written-section {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.written-section > .form-field {
+  width: 100%;
+  min-width: 0;
+}
+.written-section > .form-field textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid #ffffff30;
+  border-radius: 8px;
+  background: #0a1424;
+  color: #f5f7fb;
+  line-height: 1.75;
+}
+.written-section > .form-field textarea:focus {
+  border-color: #ffc06c;
+  box-shadow: 0 0 0 3px #ffb34a12;
+}
+.written-section > .form-field textarea::placeholder {
+  color: #8193aa;
+  opacity: 1;
+}
