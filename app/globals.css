@@ -128,9 +128,17 @@
 }
 .question-fieldset .answer-text {
   display: block;
+  width: auto;
+  height: auto;
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #c3cede;
+  font-family: inherit;
   font-size: 12px;
   line-height: 1.65;
   overflow-wrap: anywhere;
