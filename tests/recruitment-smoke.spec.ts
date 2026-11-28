@@ -43,6 +43,8 @@ test("common screening stage renders questions and written responses", async ({ 
   }
   const writtenSection = page.locator(".written-section");
   await expect(writtenSection).toBeVisible();
+  await expect(writtenSection.getByText("A team notices that many people begin an online application but do not submit it. The team wants to understand why this is happening.", { exact: true })).toBeVisible();
+  await expect(writtenSection.locator("textarea").first()).toHaveAttribute("placeholder", "For this scenario, explain what you would check first and why. State any assumptions.");
   const writtenFields = writtenSection.locator("label.form-field");
   await expect(writtenFields).toHaveCount(3);
   const writtenTextareas = writtenSection.locator("textarea");
