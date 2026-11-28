@@ -33,7 +33,14 @@ test("common screening stage renders questions and written responses", async ({ 
   await seedApplicantRoute(page);
   await page.goto("/screening/general");
   await expect(page.getByRole("heading", { name: /Think it through/i })).toBeVisible();
-  await expect(page.locator(".question-card")).toHaveCount(6);
+  const questionGroups = page.locator("fieldset.question-fieldset");
+  await expect(questionGroups).toHaveCount(6);
+  await expect(page.locator(".question-prompt")).toHaveCount(6);
+  await expect(page.locator(".answer-option")).toHaveCount(24);
+  for (const group of await questionGroups.all()) {
+    await expect(group).toHaveCSS("opacity", "1");
+    await expect(group.locator(".question-prompt")).toBeVisible();
+  }
   await expect(page.locator(".written-section textarea")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /Start general screening/i })).toBeVisible();
 });
@@ -43,7 +50,14 @@ test("department screening stage renders the selected route", async ({ page }) =
   await page.goto("/screening/department");
   await expect(page.getByRole("heading", { name: /Your chosen path/i })).toBeVisible();
   await expect(page.getByText("AI & Machine Learning").first()).toBeVisible();
-  await expect(page.locator(".question-card")).toHaveCount(3);
+  const questionGroups = page.locator("fieldset.question-fieldset");
+  await expect(questionGroups).toHaveCount(3);
+  await expect(page.locator(".question-prompt")).toHaveCount(3);
+  await expect(page.locator(".answer-option")).toHaveCount(12);
+  for (const group of await questionGroups.all()) {
+    await expect(group).toHaveCSS("opacity", "1");
+    await expect(group.locator(".question-prompt")).toBeVisible();
+  }
   await expect(page.getByRole("button", { name: /Start department assessment/i })).toBeVisible();
 });
 
