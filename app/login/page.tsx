@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/login-form";
 import { getSupabasePublishableKey, getSupabaseUrl } from "@/lib/env";
+import { getApplicantSessionContext } from "@/lib/applicant-auth";
+import { callT4SCApi } from "@/lib/t4sc-api";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -9,7 +12,31 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function LoginPage() {
+type LoginPageProps = {
+  searchParams: Promise<{ next?: string | string[] }>;
+};
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const params = await searchParams;
+  const requestedDestination = Array.isArray(params.next) ? params.next[0] : params.next;
+  const destination =
+    requestedDestination &&
+    requestedDestination.startsWith("/") &&
+    !requestedDestination.startsWith("//")
+      ? requestedDestination
+      : "/admin";
+
+  // A previously authenticated team member should return directly to the
+  // workspace. The existing server-side API verifies active team membership;
+  // an applicant account or expired session will still see the sign-in form.
+  const session = await getApplicantSessionContext();
+  if (session) {
+    const access = await callT4SCApi("reviewer_list", {}, session.accessToken);
+    if (access.status === 200 && Array.isArray(access.data.applications)) {
+      redirect(destination);
+    }
+  }
+
   const configured = Boolean(getSupabaseUrl() && getSupabasePublishableKey());
   return (
     <main className="page-shell auth-shell">
