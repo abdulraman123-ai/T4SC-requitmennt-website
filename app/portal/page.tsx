@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ArrowUpRight, Search } from "lucide-react";
 import { isOfferAcceptedForCommunity } from "@/lib/community-access";
+import { AccountDeletionSection } from "@/components/account-deletion-section";
 
 const labels: Record<string, string> = {
   submitted: "Submitted",
@@ -199,6 +200,7 @@ export default function Portal() {
         <p>Read the admissions process before beginning your application.</p>
         <Link className="text-link" href="/admissions">Admissions information ↗</Link>
       </div>
+      <AccountDeletionSection />
     </main>
   );
 }
