@@ -145,15 +145,18 @@ Deno.serve(async (request: Request) => {
         }
       };
 
-      const [notesUpdate, historyUpdate] = await Promise.all([
+      const [notesUpdate, historyUpdate, decisionUpdate] = await Promise.all([
         db.from("reviewer_notes")
           .update({ reviewer_email: email })
           .eq("reviewer_id", userId),
         db.from("reviewer_status_history")
           .update({ reviewer_email: email })
           .eq("reviewer_id", userId),
+        db.from("admissions_decision_events")
+          .update({ actor_email: email })
+          .eq("actor_id", userId),
       ]);
-      if (notesUpdate.error || historyUpdate.error) {
+      if (notesUpdate.error || historyUpdate.error || decisionUpdate.error) {
         await restoreAdminMembership();
         return json({ error: "Your reviewer history could not be preserved, so the account was not deleted." }, 503);
       }
