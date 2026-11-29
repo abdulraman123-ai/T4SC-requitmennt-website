@@ -237,11 +237,11 @@ Deno.serve(async (request: Request) => {
             .select("pathway,department,experience_route,score_status,raw_score,raw_maximum,weighted_score,weighted_maximum,criterion_scores,evidence,confidence,bank_version,rubric_version,evaluator_version,ruleset_version,failure_code,scored_at")
             .eq("application_id", application.id),
           db.from("reviewer_notes")
-            .select("note,reviewer_id,created_at")
+            .select("note,reviewer_id,reviewer_email,created_at")
             .eq("application_id", application.id)
             .order("created_at", { ascending: true }),
           db.from("reviewer_status_history")
-            .select("previous_status,new_status,reviewer_id,reason,created_at")
+            .select("previous_status,new_status,reviewer_id,reviewer_email,reason,created_at")
             .eq("application_id", application.id)
             .order("created_at", { ascending: true }),
         ]);
