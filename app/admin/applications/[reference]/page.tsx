@@ -76,7 +76,7 @@ export default async function ApplicationReview({ params }: Props) {
 
       <section className="page-section">
         <div className="section-heading"><span className="section-kicker">INTERNAL REVIEW</span><h2>Reviewer notes</h2></div>
-        {notes.map((note,index)=><article className="content-card" key={String(note.created_at)+index}><p>{String(note.note)}</p><p className="small-note">{new Date(String(note.created_at)).toLocaleString()}</p></article>)}
+        {notes.map((note,index)=><article className="content-card" key={String(note.created_at)+index}><p>{String(note.note)}</p><p className="small-note">{String(note.reviewer_email || (note.reviewer_id ? "T4SC reviewer" : "Former T4SC reviewer"))} · {new Date(String(note.created_at)).toLocaleString()}</p></article>)}
         <ReviewerNoteForm reference={String(app.reference)} />
       </section>
 
@@ -86,7 +86,7 @@ export default async function ApplicationReview({ params }: Props) {
           <article className="content-card" key={String(item.created_at)+index}>
             <h3>{String(item.previous_status).replaceAll("_"," ")} → {String(item.new_status).replaceAll("_"," ")}</h3>
             <p>{String(item.reason)}</p>
-            <p className="small-note">{new Date(String(item.created_at)).toLocaleString()}</p>
+            <p className="small-note">{String(item.reviewer_email || (item.reviewer_id ? "T4SC reviewer" : "Former T4SC reviewer"))} · {new Date(String(item.created_at)).toLocaleString()}</p>
           </article>
         ))}
         {reviewerRole==="admissions_admin" && !["admitted","conditional_foundation","waitlisted","not_selected","withdrawn","onboarding","active_member"].includes(String(app.status)) && <ReviewerStatusForm reference={String(app.reference)} currentStatus={String(app.status)} />}
