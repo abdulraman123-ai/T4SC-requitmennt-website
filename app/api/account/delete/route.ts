@@ -2,19 +2,15 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getSupabasePublishableKey, getSupabaseUrl } from "@/lib/env";
+import { getApplicantSessionContext } from "@/lib/applicant-auth";
 import { callT4SCApi } from "@/lib/t4sc-api";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const [{ data: userData, error: userError }, { data: sessionData, error: sessionError }] =
-      await Promise.all([supabase.auth.getUser(), supabase.auth.getSession()]);
-
-    const user = userData.user;
-    if (userError || sessionError || !user?.id || !user.email || !user.email_confirmed_at ||
-        !sessionData.session?.access_token) {
+    const applicant = await getApplicantSessionContext();
+    if (!applicant) {
       return NextResponse.json({ error: "Sign in to the account you want to delete." }, { status: 401 });
     }
 
@@ -37,10 +33,10 @@ export async function POST(request: Request) {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
     });
     const { data: verified, error: verificationError } = await verifier.auth.signInWithPassword({
-      email: user.email.trim().toLowerCase(),
+      email: applicant.email,
       password: body.password,
     });
-    if (verificationError || verified.user?.id !== user.id || !verified.session?.access_token) {
+    if (verificationError || verified.user?.id !== applicant.userId || !verified.session?.access_token) {
       return NextResponse.json({ error: "The current password could not be verified for this account." }, { status: 401 });
     }
 
@@ -50,13 +46,9 @@ export async function POST(request: Request) {
     }
 
     // Clear this browser's local Supabase session after the Auth account is removed.
-    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
-    return NextResponse.json({
-      deleted: true,
-      preservedApplicationCount: typeof result.data.preservedApplicationCount === "number"
-        ? result.data.preservedApplicationCount
-        : 0,
-    }, { status: 200, headers: { "Cache-Control": "no-store" } });
+    const sessionClient = await createClient();
+    await sessionClient.auth.signOut({ scope: "local" }).catch(() => undefined);
+    return NextResponse.json({ deleted: true }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "The account deletion request could not be completed." }, { status: 400 });
   }
