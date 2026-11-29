@@ -93,6 +93,13 @@ test("reviewer API rejects an unauthenticated browser request", async ({ request
   expect(response.status()).toBe(401);
 });
 
+test("account deletion API rejects an unauthenticated browser request", async ({ request }) => {
+  const response = await request.post("/api/account/delete", {
+    data: { password: "qa-only-password-not-valid", confirmation: "DELETE" },
+  });
+  expect(response.status()).toBe(401);
+});
+
 test("public admissions guide does not publish unvalidated scores or pass bands", async ({ page }) => {
   await page.goto("/admissions");
   await expect(page.getByRole("heading", { name: /Potential over/i })).toBeVisible();

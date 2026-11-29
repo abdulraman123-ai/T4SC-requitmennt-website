@@ -60,7 +60,8 @@ Deno.serve(async (request: Request) => {
     const proxyProtectedAction =
       body.action === "applicant_signup" ||
       ["application_submit", "status_lookup", "assessment_submit", "attempt_start", "attempt_read", "attempt_save",
-        "offer_respond", "community_access", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status"].includes(body.action);
+        "offer_respond", "community_access", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status",
+        "account_delete"].includes(body.action);
 
     if (proxyProtectedAction) {
       const suppliedProxySecret = request.headers.get("x-t4sc-api-proxy-secret") || "";
@@ -75,6 +76,121 @@ Deno.serve(async (request: Request) => {
       if (proxySecretError || !proxySecret || !constantTimeEqual(suppliedHash, proxySecret.secret_sha256)) {
         return json({ error: "This request must use the authorised T4SC application server." }, 401);
       }
+    }
+
+
+    if (body.action === "account_delete") {
+      if (!authenticatedApplicant?.id || !authenticatedApplicant.email) {
+        return json({ error: "Sign in to the account you want to delete." }, 401);
+      }
+      if (body.confirmation !== "DELETE") {
+        return json({ error: "Type DELETE to confirm account removal." }, 400);
+      }
+
+      const userId = authenticatedApplicant.id;
+      const email = authenticatedApplicant.email.trim().toLowerCase();
+
+      const { data: membership, error: membershipError } = await db.from("reviewer_memberships")
+        .select("role,is_active")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (membershipError) {
+        return json({ error: "Your T4SC permissions could not be checked. Please retry." }, 503);
+      }
+
+      const { data: ownedObjects, error: storageError } = await db.schema("storage")
+        .from("objects")
+        .select("id")
+        .eq("owner_id", userId)
+        .limit(1);
+      if (storageError) {
+        return json({ error: "Your uploaded files could not be checked. Contact T4SC support before deleting this account." }, 503);
+      }
+      if (ownedObjects && ownedObjects.length > 0) {
+        return json({ error: "This account owns uploaded files. Contact T4SC support to transfer or remove those files before deleting the account." }, 409);
+      }
+
+      let adminMembershipDisabled = false;
+      if (membership?.role === "admissions_admin" && membership.is_active === true) {
+        const { error: disableError } = await db.from("reviewer_memberships")
+          .update({ is_active: false })
+          .eq("user_id", userId)
+          .eq("role", "admissions_admin")
+          .eq("is_active", true);
+        if (disableError) {
+          return json({ error: "Your administrator access could not be safely checked. Please retry." }, 503);
+        }
+        adminMembershipDisabled = true;
+
+        const { count: remainingAdmins, error: adminCountError } = await db.from("reviewer_memberships")
+          .select("user_id", { count: "exact", head: true })
+          .eq("role", "admissions_admin")
+          .eq("is_active", true);
+        if (adminCountError || remainingAdmins === null) {
+          await db.from("reviewer_memberships").update({ is_active: true }).eq("user_id", userId);
+          return json({ error: "The remaining administrator count could not be verified. No account was deleted." }, 503);
+        }
+        if (remainingAdmins < 1) {
+          await db.from("reviewer_memberships").update({ is_active: true }).eq("user_id", userId);
+          return json({ error: "You cannot delete the last active T4SC administrator. Assign another active administrator first." }, 409);
+        }
+      }
+
+      const restoreAdminMembership = async () => {
+        if (adminMembershipDisabled) {
+          await db.from("reviewer_memberships")
+            .update({ is_active: true })
+            .eq("user_id", userId)
+            .eq("role", "admissions_admin");
+        }
+      };
+
+      const [notesUpdate, historyUpdate, decisionUpdate] = await Promise.all([
+        db.from("reviewer_notes")
+          .update({ reviewer_email: email })
+          .eq("reviewer_id", userId),
+        db.from("reviewer_status_history")
+          .update({ reviewer_email: email })
+          .eq("reviewer_id", userId),
+        db.from("admissions_decision_events")
+          .update({ actor_email: email })
+          .eq("actor_id", userId),
+      ]);
+      if (notesUpdate.error || historyUpdate.error || decisionUpdate.error) {
+        await restoreAdminMembership();
+        return json({ error: "Your reviewer history could not be preserved, so the account was not deleted." }, 503);
+      }
+
+      const { data: ownedApplications, error: applicationsQueryError } = await db.from("applications")
+        .select("id")
+        .eq("auth_user_id", userId);
+      if (applicationsQueryError) {
+        await restoreAdminMembership();
+        return json({ error: "Your linked application records could not be checked. No account was deleted." }, 503);
+      }
+
+      const { error: detachError } = await db.from("applications")
+        .update({ auth_user_id: null })
+        .eq("auth_user_id", userId);
+      if (detachError) {
+        await restoreAdminMembership();
+        return json({ error: "Your application records could not be safely preserved. No account was deleted." }, 503);
+      }
+
+      const { error: deleteError } = await db.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        const applicationIds = (ownedApplications ?? []).map((application) => application.id);
+        if (applicationIds.length > 0) {
+          await db.from("applications").update({ auth_user_id: userId }).in("id", applicationIds);
+        }
+        await restoreAdminMembership();
+        return json({ error: "Supabase could not delete this account. Your login has been kept; please retry or contact T4SC support." }, 503);
+      }
+
+      return json({
+        deleted: true,
+        preservedApplicationCount: ownedApplications?.length ?? 0,
+      }, 200);
     }
 
     if (["reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status"].includes(body.action)) {
@@ -124,11 +240,11 @@ Deno.serve(async (request: Request) => {
             .select("pathway,department,experience_route,score_status,raw_score,raw_maximum,weighted_score,weighted_maximum,criterion_scores,evidence,confidence,bank_version,rubric_version,evaluator_version,ruleset_version,failure_code,scored_at")
             .eq("application_id", application.id),
           db.from("reviewer_notes")
-            .select("note,reviewer_id,created_at")
+            .select("note,reviewer_id,reviewer_email,created_at")
             .eq("application_id", application.id)
             .order("created_at", { ascending: true }),
           db.from("reviewer_status_history")
-            .select("previous_status,new_status,reviewer_id,reason,created_at")
+            .select("previous_status,new_status,reviewer_id,reviewer_email,reason,created_at")
             .eq("application_id", application.id)
             .order("created_at", { ascending: true }),
         ]);

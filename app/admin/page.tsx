@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { SignOutButton } from "@/components/sign-out-button";
 import { getApplicantSessionContext } from "@/lib/applicant-auth";
 import { callT4SCApi } from "@/lib/t4sc-api";
+import { AccountDeletionSection } from "@/components/account-deletion-section";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function Admin() {
           <div className="admin-account"><span>Signed in: {reviewer.email}</span><SignOutButton/></div>
           <Link href="/" className="text-link">Back to T4SC ↗</Link>
         </section>
+        <AccountDeletionSection />
       </main>
     );
   }
@@ -45,6 +47,7 @@ export default async function Admin() {
           <p>{typeof result.data.error === "string" ? result.data.error : "The reviewer list could not be loaded. Please refresh or contact the T4SC system administrator."}</p>
           <div className="admin-account"><span>Signed in: {reviewer.email}</span><SignOutButton/></div>
         </section>
+        <AccountDeletionSection />
       </main>
     );
   }
@@ -87,6 +90,7 @@ export default async function Admin() {
         <b>Scoring and admissions decisions are not enabled</b>
         <p>Reviewers can inspect submitted evidence and leave internal notes. Numeric rubric scoring and final admissions decisions remain locked until the official assessment banks, reviewer rubrics and intake policy are approved and validated.</p>
       </section>
+      <AccountDeletionSection />
     </main>
   );
 }
