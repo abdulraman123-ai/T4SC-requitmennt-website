@@ -183,30 +183,53 @@ export function useAssessmentAttempt({ reference, email, pathway, department }: 
     const queued = saveQueueRef.current.then(async () => {
       if (!attemptId || !tokenRef.current || phase !== "active") return false;
       setSaveState("saving");
-      const nextVersion = versionRef.current + 1;
+      setError("");
+      let nextVersion = versionRef.current + 1;
+
       try {
-        const data = await postAttempt({
-          action: "attempt_save",
-          reference,
-          email,
-          attemptId,
-          attemptToken: tokenRef.current,
-          responseVersion: nextVersion,
-          response,
-        });
-        if (data.stale) {
-          setSaveState("not_confirmed");
-          setError("A newer checkpoint exists on the server. Reload this assessment before continuing.");
-          return false;
+        // A previous save can reach the server even if its response is lost, or
+        // another open tab can save first. Rebase on the server's version and
+        // retry this exact checkpoint instead of leaving this browser stuck.
+        for (let retry = 0; retry < 4; retry += 1) {
+          const data = await postAttempt({
+            action: "attempt_save",
+            reference,
+            email,
+            attemptId,
+            attemptToken: tokenRef.current,
+            responseVersion: nextVersion,
+            response,
+          });
+
+          if (data.stale) {
+            if (
+              typeof data.responseVersion !== "number" ||
+              !Number.isSafeInteger(data.responseVersion) ||
+              data.responseVersion < nextVersion
+            ) {
+              throw new Error("T4SC could not reconcile the saved checkpoint version. Please retry.");
+            }
+            versionRef.current = Math.max(versionRef.current, data.responseVersion);
+            setResponseVersion(versionRef.current);
+            nextVersion = versionRef.current + 1;
+            continue;
+          }
+
+          if (data.saved !== true || data.responseVersion !== nextVersion) {
+            throw new Error("T4SC did not confirm this checkpoint. Your previous confirmed save is retained; please retry.");
+          }
+
+          versionRef.current = Math.max(versionRef.current, data.responseVersion);
+          setResponseVersion(versionRef.current);
+          setLastSavedAt(data.lastSavedAt ?? null);
+          setSaveState("saved");
+          return true;
         }
-        const acceptedVersion = data.responseVersion ?? nextVersion;
-        versionRef.current = Math.max(versionRef.current, acceptedVersion);
-        setResponseVersion(versionRef.current);
-        setLastSavedAt(data.lastSavedAt ?? null);
-        setSaveState("saved");
-        return true;
-      } catch {
+
+        throw new Error("This assessment is being saved in another open session. Please retry once that save finishes.");
+      } catch (saveError) {
         setSaveState("not_confirmed");
+        setError(saveError instanceof Error ? saveError.message : "T4SC could not confirm this checkpoint. Please retry.");
         return false;
       }
     });
