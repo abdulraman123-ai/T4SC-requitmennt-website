@@ -79,6 +79,109 @@ test("department screening stage renders the selected route", async ({ page }) =
   await expect(page.getByRole("button", { name: /Start department assessment/i })).toBeVisible();
 });
 
+test("practical assessment retries a stale checkpoint version before submission", async ({ page }) => {
+  const reference = "QA-ONLY-PRACTICAL-SAVE-RETRY";
+  const attemptId = "33333333-3333-4333-8333-333333333333";
+  const idempotencyKey = "44444444-4444-4444-8444-444444444444";
+  const attemptToken = "55555555-5555-4555-8555-555555555555";
+
+  await page.addInitScript(({ reference, attemptId, idempotencyKey, attemptToken }) => {
+    localStorage.setItem("t4sc-department-screening-complete", "true");
+    localStorage.setItem("t4sc-application-reference", reference);
+    localStorage.setItem("t4sc-application-email", "playwright.qa@example.com");
+    localStorage.setItem(
+      "t4sc-application-route",
+      JSON.stringify({
+        primaryDepartment: "AI & Machine Learning",
+        experienceLevel: "Beginner",
+      })
+    );
+    localStorage.setItem(
+      "t4sc-attempt:" + reference + ":practical:",
+      JSON.stringify({ attemptId, idempotencyKey, attemptToken })
+    );
+  }, { reference, attemptId, idempotencyKey, attemptToken });
+
+  let saveRequests = 0;
+  await page.route("**/api/assessments/attempts", async (route) => {
+    const payload = route.request().postDataJSON();
+    if (payload.action === "attempt_read") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          attempt: {
+            id: attemptId,
+            pathway: "practical",
+            level: "Beginner",
+            status: "active",
+            response: {},
+            responseVersion: 3,
+            lastSavedAt: "2026-12-03T17:00:00.000Z",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (payload.action === "attempt_save") {
+      saveRequests += 1;
+      if (saveRequests === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            saved: true,
+            stale: true,
+            responseVersion: 4,
+            lastSavedAt: "2026-12-03T17:01:00.000Z",
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          saved: true,
+          stale: false,
+          responseVersion: 5,
+          lastSavedAt: "2026-12-03T17:02:00.000Z",
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "Unexpected assessment-attempt action." }),
+    });
+  });
+
+  await page.route("**/api/assessments", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ id: "qa-practical-submission" }),
+    });
+  });
+
+  await page.goto("/screening/practical");
+  await expect(page.getByRole("button", { name: /Submit practical task/i })).toBeEnabled();
+
+  const fields = page.locator(".written-section textarea");
+  await fields.nth(0).fill("A simple solution with clear inputs and expected outputs.");
+  await fields.nth(1).fill("I separated the work into small steps and checked each assumption.");
+  await fields.nth(2).fill("I assumed the supplied examples are representative of normal use.");
+  await fields.nth(3).fill("I checked normal inputs, empty inputs and unexpected values.");
+  await fields.nth(4).fill("I would improve validation and add more edge-case tests.");
+
+  await page.getByRole("button", { name: /Submit practical task/i }).click();
+  await expect(page).toHaveURL(/\/screening\/complete$/);
+  expect(saveRequests).toBe(2);
+});
+
 test("private status API rejects an unauthenticated browser request", async ({ request }) => {
   const response = await request.post("/api/applications/status", {
     data: { reference: "T4SC-TESTONLY", email: "playwright.qa@example.com" },
