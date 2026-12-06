@@ -38,21 +38,25 @@ export async function GET(request: Request) {
     );
   }
 
+  const inviteUrl = getSafeTelegramInviteUrl(process.env.T4SC_TELEGRAM_INVITE_URL);
+  const invitationReady =
+    process.env.VERCEL_ENV === "production" &&
+    process.env.NODE_ENV === "production" &&
+    process.env.T4SC_TELEGRAM_JOIN_REQUESTS_CONFIRMED === "true" &&
+    inviteUrl !== null;
+
+  // The site-wide welcome banner checks availability without ever receiving
+  // the private Telegram URL. The actual link remains behind this route.
+  if (new URL(request.url).searchParams.get("status") === "1") {
+    return NextResponse.json(
+      { eligible: true, available: invitationReady },
+      { headers: privateHeaders },
+    );
+  }
+
   // Keep invitation access off in Preview and Development even if someone
   // accidentally configures a shared secret for those environments.
-  if (process.env.VERCEL_ENV !== "production" || process.env.NODE_ENV !== "production") {
-    return pendingSetupRedirect(request);
-  }
-
-  // The URL is kept server-side and is enabled only after Telegram's
-  // Request Admin Approval flow has been manually tested and old open links
-  // have been revoked.
-  if (process.env.T4SC_TELEGRAM_JOIN_REQUESTS_CONFIRMED !== "true") {
-    return pendingSetupRedirect(request);
-  }
-
-  const inviteUrl = getSafeTelegramInviteUrl(process.env.T4SC_TELEGRAM_INVITE_URL);
-  if (!inviteUrl) {
+  if (!invitationReady || !inviteUrl) {
     return pendingSetupRedirect(request);
   }
 
