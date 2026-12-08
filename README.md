@@ -20,7 +20,7 @@ The feature branch contains the founder-approved application form:
 - New experience routes: Beginner, Developing, Experienced. Legacy Advanced records remain supported internally.
 - No mandatory portfolio or file upload. No full date of birth, home address or identity-document collection.
 
-The new wizard preserves a local draft and the server validates the same limits. The feature branch's v1 flow requires a verified Supabase Auth magic-link session and binds each new application to the authenticated user. Production Auth redirect configuration still needs to be set and verified in the Supabase dashboard.
+The new wizard preserves a local draft and the server validates the same limits. Applicant access uses email/password registration and sign-in; the server creates the Supabase Auth user with a confirmed email, then binds each application to that authenticated user. The production Auth Site URL and callback allow-list still need dashboard verification for team invite and callback flows.
 
 ## Assessment flow — implementation status
 
@@ -41,7 +41,7 @@ The scoring core implements the founder-approved 15/25/20/40 weighting and initi
 - Assessment screens for Common Reasoning, department and practical are connected to server-owned attempt start/read/save actions. The server stores only a SHA-256 hash of the client-generated attempt token.
 - The attempt hook persists the attempt envelope on the applicant's device, restores the latest local/server checkpoint, and saves changed responses every 10 seconds. It shows Saving/Saved/Not confirmed; final submission requires a confirmed latest checkpoint and is bound to the official attempt token.
 - No countdown/expiry is active because the approved time-limit settings are not configured. A complete technical/accessibility reopening workflow remains outstanding.
-- The feature-branch applicant access path now uses verified-email magic links and server-side ownership binding. Production Auth redirect configuration and further lifecycle tests remain outstanding. Rate limiting is not yet implemented.
+- The feature-branch applicant access path uses email/password registration and server-side ownership binding. Signup has server-side rate limiting; other API routes still need rate limiting. Production Auth callback configuration and further lifecycle tests remain outstanding.
 - A pure, deterministic admissions-lifecycle module models initial progression, primary and alternative-route checks, scoring-pending/technical states, transfer acceptance, recommendation and the 48-hour offer calculation. The new private database ledger stores component score provenance, one current admission state per application, append-only decision events, 15-day cycle configuration and formal offers. Service-role-only RPCs enforce offer issue by Day 13, a full 48-hour response window, cycle-end fit and atomic accept/decline/expiry state changes. The applicant portal now retrieves a formal offer only for the verified account owner and submits accept/decline through a proxy-protected server route. Acceptance syncs the existing application status to `admitted` for the private community-access gate. These features are not yet connected to the automated admissions scoring worker; no expiry scheduler or email notification is configured. No existing application has been assigned an admissions state or offer.
 
 ## Current deployment state
@@ -101,7 +101,7 @@ Geographic eligibility, participation mode, weekly minimum commitment, intake ca
 
 
 ## Applicant account access
-- `/applicant-access` sends a passwordless Supabase email link and creates an Auth account where needed.
+- `/applicant-access` creates an Auth account with email/password, confirms the email server-side, and signs the applicant in immediately; it does not send a sign-up link.
 - New application v1 submissions require a verified Auth email and store the owning `auth_user_id`.
 - Applicant status, assessment attempt and community-access endpoints require the verified account session and matching email.
 - An unowned legacy application can be claimed only when the verified account email matches its stored application email.
