@@ -42,7 +42,6 @@ export async function GET(request: Request) {
   const invitationReady =
     process.env.VERCEL_ENV === "production" &&
     process.env.NODE_ENV === "production" &&
-    process.env.T4SC_TELEGRAM_JOIN_REQUESTS_CONFIRMED === "true" &&
     inviteUrl !== null;
 
   // The site-wide welcome banner checks availability without ever receiving
