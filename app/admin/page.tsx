@@ -169,7 +169,7 @@ export default function Admin() {
         <span className="eyebrow">PRIVATE REVIEWER WORKSPACE</span>
         <h1>Admissions<br/><span className="gradient-text">review queue.</span></h1>
         <p>Signed in as {email}. Access is checked by the server against the active reviewer-membership table on every request.</p>
-        <div className="page-actions"><Link href="/" className="button button-quiet">Public website</Link><SignOutButton/></div>
+        <div className="page-actions"><Link href="/admin/assessments" className="button button-quiet">Assessment bank review</Link><Link href="/" className="button button-quiet">Public website</Link><SignOutButton/></div>
       </section>
 
       <div className="notice-panel">
