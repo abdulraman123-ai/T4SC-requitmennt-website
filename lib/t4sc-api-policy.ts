@@ -12,7 +12,8 @@ export type T4SCApiAction =
   | "reviewer_list"
   | "reviewer_detail"
   | "reviewer_add_note"
-  | "reviewer_set_status";
+  | "reviewer_set_status"
+  | "reviewer_score_submission";
 
 export interface RuntimeEnvironment {
   T4SC_PREVIEW_READ_ONLY?: string;
@@ -29,6 +30,7 @@ const MUTATING_ACTIONS = new Set<T4SCApiAction>([
   "offer_respond",
   "reviewer_add_note",
   "reviewer_set_status",
+  "reviewer_score_submission",
 ]);
 
 export function isT4SCMutationAction(action: T4SCApiAction): boolean {
