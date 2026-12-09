@@ -80,13 +80,13 @@ function result(status: AdmissionsProgressStatus, department: string | null, rea
     status,
     department,
     liveDecision: false,
-    ruleSetVersion: "t4sc-admissions-2026-11-27-approved-baseline-v1",
+    ruleSetVersion: "t4sc-2026-11-27-draft-1",
     reasonCodes,
   };
 }
 
 /**
- * Deterministic preview of the approved primary/alternative route sequence.
+ * Deterministic preview of the draft primary/alternative route sequence.
  * The function cannot persist or issue an admission decision. It refuses to
  * evaluate qualification until the automated rubric evaluator and the
  * applicant's route calibration have both been validated.
@@ -110,7 +110,7 @@ export function evaluateAdmissionsProgress(input: AdmissionsProgressInput): Admi
 
   const initial = evaluateInitialGate(input.primaryScores);
   if (initial.state === "pending") return result("awaiting_initial_assessments", null, ["initial_gate_scores_missing"]);
-  if (initial.state === "not-qualified") return result("initial_gate_not_met", null, ["approved_initial_gate_not_met"]);
+  if (initial.state === "not-qualified") return result("initial_gate_not_met", null, ["draft_initial_gate_not_met"]);
 
   const primary = inspectRequired(
     ["departmentAssessment", "practicalAssessment"],
@@ -124,7 +124,7 @@ export function evaluateAdmissionsProgress(input: AdmissionsProgressInput): Admi
 
   const primaryFinal = evaluateFinalGate(input.primaryScores);
   if (primaryFinal.state === "qualified") {
-    return result("recommended_for_admission", input.primaryDepartment, ["approved_final_gate_met"]);
+    return result("recommended_for_admission", input.primaryDepartment, ["draft_final_gate_met"]);
   }
 
   if (!input.alternativeDepartment) {
@@ -156,7 +156,7 @@ export function evaluateAdmissionsProgress(input: AdmissionsProgressInput): Admi
     practicalAssessment: alternativeScores.practicalAssessment,
   });
   if (alternativeFinal.state !== "qualified") {
-    return result("not_admitted", input.alternativeDepartment, ["approved_alternative_final_gate_not_met"]);
+    return result("not_admitted", input.alternativeDepartment, ["draft_alternative_final_gate_not_met"]);
   }
 
   if (!input.alternativeTransferAccepted) {
