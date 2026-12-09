@@ -60,7 +60,7 @@ Deno.serve(async (request: Request) => {
     const proxyProtectedAction =
       body.action === "applicant_signup" ||
       ["application_submit", "status_lookup", "assessment_submit", "attempt_start", "attempt_read", "attempt_save",
-        "offer_respond", "community_access", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status",
+        "offer_respond", "community_access", "reviewer_banks", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status",
         "account_delete"].includes(body.action);
 
     if (proxyProtectedAction) {
@@ -193,7 +193,7 @@ Deno.serve(async (request: Request) => {
       }, 200);
     }
 
-    if (["reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status", "reviewer_score_submission"].includes(body.action)) {
+    if (["reviewer_banks", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status", "reviewer_score_submission"].includes(body.action)) {
       if (!authenticatedApplicant) {
         return json({ error: "Sign in with an authorised T4SC reviewer account." }, 401);
       }
