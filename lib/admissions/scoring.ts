@@ -1,13 +1,12 @@
 /**
- * T4SC admissions scoring baseline.
+ * T4SC admissions scoring prototype.
  *
- * The component weights and initial/final qualification thresholds are
- * founder-approved in the T4SC AI Developer Execution Pack v1.0 (27 Nov 2026).
- * Live decisions remain disabled until automated rubric evaluation is validated
- * and route calibration is approved for the applicant's experience route.
+ * The component arithmetic and progression thresholds below are draft implementation
+ * values only. The admissions source pack leaves numeric cutoffs and route calibration
+ * unresolved pending pilot evidence. These values must never drive live decisions.
  */
-export const ADMISSIONS_RULESET_VERSION = "t4sc-admissions-2026-11-27-approved-baseline-v1" as const;
-export const ADMISSIONS_RULESET_STATUS = "approved-baseline-pending-evaluator-and-route-validation" as const;
+export const ADMISSIONS_RULESET_VERSION = "t4sc-2026-11-27-draft-1" as const;
+export const ADMISSIONS_RULESET_STATUS = "draft-not-for-production" as const;
 export const LIVE_ADMISSIONS_DECISIONS_ENABLED = false as const;
 
 export const ADMISSIONS_COMPONENTS = {
@@ -21,7 +20,7 @@ export type AdmissionsComponent = keyof typeof ADMISSIONS_COMPONENTS;
 export type RawAdmissionsScores = Partial<Record<AdmissionsComponent, number | null>>;
 type CompleteRawAdmissionsScores = Record<AdmissionsComponent, number>;
 
-export const APPROVED_PROGRESSION_THRESHOLDS = {
+export const PROPOSED_PROGRESSION_THRESHOLDS = {
   initial: {
     minimumRaw: { commonReasoning: 6, learningPotential: 10 },
     minimumCombinedWeighted: 21,
@@ -126,7 +125,7 @@ export function calculateWeightedAdmissionsScore(input: RawAdmissionsScores): We
   };
 }
 
-/** Applies the approved shared initial gate. This is not a live decision. */
+/** Applies the draft shared initial gate. This is not a live decision. */
 export function evaluateInitialGate(
   input: Pick<RawAdmissionsScores, "commonReasoning" | "learningPotential">,
 ): GateEvaluation {
@@ -153,13 +152,13 @@ export function evaluateInitialGate(
   const reasons: string[] = [];
 
   if (common < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumRaw.commonReasoning) {
-    reasons.push("Common Reasoning is below the approved component minimum (6/12).");
+    reasons.push("Common Reasoning is below the proposed component minimum (6/12).");
   }
   if (learning < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumRaw.learningPotential) {
     reasons.push("Learning Potential is below the approved component minimum (10/20).");
   }
   if (combinedWeighted < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumCombinedWeighted) {
-    reasons.push("Combined weighted initial score is below the approved threshold (21/35).");
+    reasons.push("Combined weighted initial score is below the proposed threshold (21/35).");
   }
 
   return {
@@ -172,7 +171,7 @@ export function evaluateInitialGate(
   };
 }
 
-/** Applies the approved final gate; every component floor is mandatory. */
+/** Applies the draft final gate; every component floor is mandatory. */
 export function evaluateFinalGate(input: RawAdmissionsScores): GateEvaluation {
   const scoring = calculateWeightedAdmissionsScore(input);
   if (!scoring.complete || scoring.weightedTotal === null) {
@@ -191,11 +190,11 @@ export function evaluateFinalGate(input: RawAdmissionsScores): GateEvaluation {
     const minimum = APPROVED_PROGRESSION_THRESHOLDS.final.minimumRaw[component];
     const score = scoring.rawScores[component];
     if (score !== null && score < minimum) {
-      reasons.push(component + " is below the approved component minimum.");
+      reasons.push(component + " is below the proposed component minimum.");
     }
   }
   if (scoring.weightedTotal < APPROVED_PROGRESSION_THRESHOLDS.final.minimumOverallWeighted) {
-    reasons.push("Overall weighted score is below the approved final threshold (70/100).");
+    reasons.push("Overall weighted score is below the proposed final threshold (70/100).");
   }
 
   return {
