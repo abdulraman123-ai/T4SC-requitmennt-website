@@ -507,28 +507,15 @@ Deno.serve(async (request: Request) => {
         return json({ error: "Community access is available only to applicants who have accepted a T4SC offer." }, 403);
       }
 
-      const [admissionsResult, offersResult] = await Promise.all([
-        db.from("application_admissions")
-          .select("application_id")
-          .in("application_id", applicationIds)
-          .eq("status", "offer_accepted"),
-        db.from("admission_offers")
-          .select("application_id")
-          .in("application_id", applicationIds)
-          .eq("status", "accepted"),
-      ]);
-      if (admissionsResult.error || offersResult.error) {
-        return json({ error: "We could not verify your accepted offer. Please retry." }, 503);
+      const { data: admissionsResult, error: admissionsError } = await db.from("application_admissions")
+        .select("application_id")
+        .in("application_id", applicationIds)
+        .in("status", ["admitted", "offer_accepted"]);
+      if (admissionsError) {
+        return json({ error: "We could not verify your admission result. Please retry." }, 503);
       }
-
-      const acceptedOfferApplicationIds = new Set(
-        (offersResult.data ?? []).map((item: { application_id: string }) => item.application_id)
-      );
-      const hasAcceptedOffer = (admissionsResult.data ?? []).some(
-        (item: { application_id: string }) => acceptedOfferApplicationIds.has(item.application_id)
-      );
-      if (!hasAcceptedOffer) {
-        return json({ error: "Community access is available only after your T4SC admission offer has been accepted." }, 403);
+      if (!(admissionsResult ?? []).length) {
+        return json({ error: "Community access is available only after you pass the T4SC assessment." }, 403);
       }
 
       return json({ eligible: true });
@@ -555,15 +542,18 @@ Deno.serve(async (request: Request) => {
       let admissions: Record<string, unknown> | null = null;
       let offer: Record<string, unknown> | null = null;
       if (verifiedOwner) {
-        const [admissionsResult, offerResult] = await Promise.all([
+        const [admissionsResult, offerResult, scoresResult] = await Promise.all([
           db.from("application_admissions")
-            .select("status,active_department,reason_codes,ruleset_version,updated_at")
+            .select("status,active_department,reason_codes,ruleset_version,updated_at,primary_score_snapshot")
             .eq("application_id", data.id).maybeSingle(),
           db.from("admission_offers")
             .select("id,department,status,issued_at,expires_at,responded_at,resolved_at,notification_status")
             .eq("application_id", data.id).maybeSingle(),
+          db.from("assessment_score_records")
+            .select("pathway,weighted_score,weighted_maximum,score_status,scored_at")
+            .eq("application_id", data.id),
         ]);
-        if (admissionsResult.error || offerResult.error) {
+        if (admissionsResult.error || offerResult.error || scoresResult.error) {
           return json({ error: "We could not load your private admissions details. Please retry." }, 503);
         }
         admissions = admissionsResult.data ? {
@@ -572,6 +562,7 @@ Deno.serve(async (request: Request) => {
           reasonCodes: admissionsResult.data.reason_codes,
           rulesetVersion: admissionsResult.data.ruleset_version,
           updatedAt: admissionsResult.data.updated_at,
+          scoreSnapshot: admissionsResult.data.primary_score_snapshot,
         } : null;
         offer = offerResult.data ? {
           id: offerResult.data.id,
@@ -583,6 +574,10 @@ Deno.serve(async (request: Request) => {
           resolvedAt: offerResult.data.resolved_at,
           notificationStatus: offerResult.data.notification_status,
         } : null;
+        var applicantScores = (scoresResult.data ?? []).map((row: { pathway: string; weighted_score: number; weighted_maximum: number; score_status: string; scored_at: string }) => ({
+          pathway: row.pathway, score: Number(row.weighted_score), maximum: Number(row.weighted_maximum),
+          status: row.score_status, scoredAt: row.scored_at,
+        }));
       }
 
       return json({
