@@ -4,6 +4,7 @@ import { getVerifiedApplicantContext } from "@/lib/applicant-auth";
 import type { T4SCApiAction } from "@/lib/t4sc-api-policy";
 
 const allowedActions = new Set([
+  "reviewer_banks",
   "reviewer_list",
   "reviewer_detail",
   "reviewer_add_note",
