@@ -942,7 +942,7 @@ if (body.action === "attempt_start") {
         if (idempotencyKey && existing.submission_idempotency_key === idempotencyKey) {
           const scoreRecord = {
         application_id: application.id,
-        pathway,
+        pathway: body.pathway === "practical" ? "practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level) : pathway,
         department,
         experience_route: level,
         score_status: "scored",
@@ -1004,9 +1004,10 @@ if (body.action === "attempt_start") {
         return json({ error: "The assessment scoring configuration is invalid. Your answers have not been submitted." }, 503);
       }
       const scoringVersion = "t4sc-explainable-auto-rubric-v1";
+      const bankPathwayForScore = body.pathway === "department" ? "department:" + department : body.pathway === "practical" ? "practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level) : body.pathway;
       const { data: bankRecord } = await db.from("assessment_bank_content")
         .select("bank_version")
-        .eq("pathway", body.pathway === "department" ? "department:" + department : body.pathway)
+        .eq("pathway", bankPathwayForScore)
         .limit(1).maybeSingle();
 
       const { data: saved, error: insertError } = await db.from("assessment_submissions").insert({
@@ -1075,7 +1076,7 @@ if (body.action === "attempt_start") {
           const byPath = new Map(stageScores.map((row: { pathway: string; weighted_score: number }) => [row.pathway, Number(row.weighted_score)]));
           const general = byPath.get("general");
           const departmentScore = byPath.get("department: " + department);
-          const practical = byPath.get("practical");
+          const practical = byPath.get("practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level));
           if (general !== undefined && departmentScore !== undefined && practical !== undefined) {
             const overall = Math.round((general * 0.2) + (departmentScore * 0.3) + (practical * 0.5));
             const passed = overall >= 70 && general >= 50 && departmentScore >= 50 && practical >= 50;
