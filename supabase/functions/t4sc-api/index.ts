@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { scoreObjectiveAnswers } from "./_shared/assessment-scoring.ts";
+import { scoreAssessment } from "./_shared/assessment-scoring.ts";
 import { hashAttemptToken, isResponsePayload, isResponseVersion } from "./_shared/attempt-security.ts";
 import { validateApplicationV1 } from "./_shared/application-validation.ts";
 import { isApplicationOwnedByUser } from "./_shared/application-owner.ts";
@@ -938,7 +938,33 @@ if (body.action === "attempt_start") {
       if (existingError) return json({ error: "We could not verify the assessment state. Please retry." }, 503);
       if (existing) {
         if (idempotencyKey && existing.submission_idempotency_key === idempotencyKey) {
-          if (activeAttempt && activeAttempt.status === "active") {
+          const scoreRecord = {
+        application_id: application.id,
+        pathway,
+        department,
+        experience_route: level,
+        score_status: "scored",
+        raw_score: scored.score,
+        raw_maximum: scored.maximum,
+        weighted_score: scored.percentage,
+        weighted_maximum: 100,
+        criterion_scores: scored.evidence,
+        evidence: [{ source: "server_auto_rubric", objectiveScore: scored.objectiveScore, objectiveMaximum: scored.objectiveMaximum, rubricScore: scored.rubricScore, rubricMaximum: scored.rubricMaximum }],
+        confidence: 0.85,
+        bank_version: bankRecord?.bank_version ?? "current-screening-bank",
+        rubric_version: scoringVersion,
+        evaluator_version: scoringVersion,
+        ruleset_version: "t4sc-admissions-pass-70-v1",
+        scored_at: new Date().toISOString(),
+      };
+      const { error: scoreSaveError } = await db.from("assessment_score_records")
+        .upsert(scoreRecord, { onConflict: "application_id,pathway" });
+      if (scoreSaveError) {
+        await db.from("assessment_submissions").update({ scoring_status: "score_save_failed" }).eq("id", saved.id);
+        return json({ ...receipt(saved, pathway), warning: "Your submission was received, but the score could not be saved. Please refresh the portal shortly." }, 201);
+      }
+
+      if (activeAttempt && activeAttempt.status === "active") {
             const submittedAt = new Date().toISOString();
             await db.from("assessment_attempts")
               .update({ status: "submitted", submitted_at: submittedAt, updated_at: submittedAt })
@@ -966,42 +992,30 @@ if (body.action === "attempt_start") {
 
       const submittedAnswers = activeAttempt ? activeAttempt.response : body.answers;
 
-      let objectiveScore: number | null = null;
-      let objectiveMax: number | null = null;
-      let scoringStatus = "pending_rubric_scoring";
-      let scoringVersion = "t4sc-rubric-evaluator-not-configured";
-
-      if (body.pathway === "general" || body.pathway === "department") {
-        const keyLevel = body.pathway === "general" ? "shared" : (level === "Advanced" ? "Experienced" : level);
-        const { data: answerKeys, error: keysError } = await db.from("assessment_answer_keys")
-          .select("question_id,correct_value")
-          .eq("pathway", body.pathway).eq("department", body.pathway === "general" ? "*" : department).eq("level", keyLevel)
-          .order("question_id", { ascending: true });
-        if (keysError || !answerKeys?.length) {
-          scoringStatus = "technical_review_required";
-          scoringVersion = "answer-key-unavailable";
-        } else {
-          try {
-            const objective = scoreObjectiveAnswers(submittedAnswers.multipleChoice, answerKeys);
-            objectiveScore = objective.score;
-            objectiveMax = objective.maximum;
-            scoringStatus = "objective_only";
-            scoringVersion = "legacy-ui-sample-v0";
-          } catch {
-            return json({ error: "Your answers did not match the active assessment format. Your work has not been submitted; contact T4SC support if this persists." }, 400);
-          }
-        }
+      let scored;
+      try {
+        scored = scoreAssessment(body.pathway === "department" ? "department:" + department : body.pathway, submittedAnswers);
+      } catch {
+        return json({ error: "Your answers could not be scored. Please check the required fields and submit again." }, 400);
       }
+      if (!scored.maximum || scored.score < 0 || scored.score > scored.maximum) {
+        return json({ error: "The assessment scoring configuration is invalid. Your answers have not been submitted." }, 503);
+      }
+      const scoringVersion = "t4sc-explainable-auto-rubric-v1";
+      const { data: bankRecord } = await db.from("assessment_bank_content")
+        .select("bank_version")
+        .eq("pathway", body.pathway === "department" ? "department:" + department : body.pathway)
+        .limit(1).maybeSingle();
 
       const { data: saved, error: insertError } = await db.from("assessment_submissions").insert({
         application_id: application.id,
         pathway,
         level,
         answers: submittedAnswers,
-        score: null,
-        objective_score: objectiveScore,
-        objective_max: objectiveMax,
-        scoring_status: scoringStatus,
+        score: scored.percentage,
+        objective_score: scored.objectiveScore,
+        objective_max: scored.objectiveMaximum,
+        scoring_status: "auto_scored",
         scoring_version: scoringVersion,
         submission_idempotency_key: idempotencyKey,
       }).select("id,submitted_at,scoring_status").single();
@@ -1050,7 +1064,43 @@ if (body.action === "attempt_start") {
           warning: "Your assessment was safely received, but the application progress label could not be refreshed. Contact T4SC support if your dashboard does not update.",
         }, 201);
       }
-      return json({ ...receipt(saved, pathway), nextStatus, objectiveScoring: scoringStatus }, 201);
+      let admissionsResult = null;
+      if (body.pathway === "practical") {
+        const { data: stageScores, error: stageScoresError } = await db.from("assessment_score_records")
+          .select("pathway,weighted_score")
+          .eq("application_id", application.id);
+        if (!stageScoresError && stageScores?.length >= 3) {
+          const byPath = new Map(stageScores.map((row: { pathway: string; weighted_score: number }) => [row.pathway, Number(row.weighted_score)]));
+          const general = byPath.get("general");
+          const departmentScore = byPath.get("department: " + department);
+          const practical = byPath.get("practical");
+          if (general !== undefined && departmentScore !== undefined && practical !== undefined) {
+            const overall = Math.round((general * 0.2) + (departmentScore * 0.3) + (practical * 0.5));
+            const passed = overall >= 70 && general >= 50 && departmentScore >= 50 && practical >= 50;
+            const nextAdmissionStatus = passed ? "admitted" : "not_selected";
+            const { data: admissionRow } = await db.from("application_admissions")
+              .update({
+                status: nextAdmissionStatus,
+                active_department: passed ? department : null,
+                reason_codes: passed ? ["all_assessment_stages_passed"] : ["assessment_threshold_not_met"],
+                primary_score_snapshot: { general, department: departmentScore, practical, overall, threshold: 70 },
+                last_evaluated_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("application_id", application.id)
+              .select("status,active_department")
+              .maybeSingle();
+            admissionsResult = { status: admissionRow?.status ?? nextAdmissionStatus, score: overall, passed, stages: { general, department: departmentScore, practical } };
+            await db.from("applications").update({ status: passed ? "admitted" : "not_selected", updated_at: new Date().toISOString() }).eq("id", application.id);
+          }
+        }
+      }
+      return json({
+        ...receipt(saved, pathway),
+        nextStatus,
+        scoring: { status: "scored", score: scored.score, maximum: scored.maximum, percentage: scored.percentage, objectiveScore: scored.objectiveScore, objectiveMaximum: scored.objectiveMaximum, rubricScore: scored.rubricScore, rubricMaximum: scored.rubricMaximum, criteria: scored.evidence },
+        admissions: admissionsResult,
+      }, 201);
     }
     return json({ error: "Unknown request action." }, 400);
   } catch {
