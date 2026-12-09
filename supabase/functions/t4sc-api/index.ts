@@ -210,6 +210,25 @@ Deno.serve(async (request: Request) => {
         return json({ error: "Your T4SC account does not have reviewer access." }, 403);
       }
 
+      if (body.action === "reviewer_banks") {
+        if (membership.role !== "admissions_admin" && membership.role !== "reviewer") {
+          return json({ error: "Your reviewer role cannot inspect assessment banks." }, 403);
+        }
+        const { data: banks, error } = await db.from("assessment_bank_content")
+          .select("pathway,bank_version,approval_status,content,created_at,updated_at")
+          .order("pathway", { ascending: true });
+        if (error) return json({ error: "The assessment bank register could not be loaded." }, 503);
+        return json({
+          banks: (banks ?? []).map((bank) => {
+            let content = bank.content;
+            if (typeof content === "string") {
+              try { content = JSON.parse(content); } catch { /* preserve source text exactly */ }
+            }
+            return { ...bank, content };
+          }),
+        });
+      }
+
       if (body.action === "reviewer_list") {
         const { data: applications, error } = await db.from("applications")
           .select("id,reference,preferred_name,email,country,region,department,assessment_level,status,created_at,updated_at")
