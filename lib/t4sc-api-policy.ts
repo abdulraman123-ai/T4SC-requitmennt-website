@@ -8,6 +8,7 @@ export type T4SCApiAction =
   | "attempt_save"
   | "offer_respond"
   | "community_access"
+  | "reviewer_banks"
   | "reviewer_list"
   | "reviewer_detail"
   | "reviewer_add_note"
