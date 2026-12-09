@@ -163,10 +163,10 @@ export default function Portal() {
               <h3>{offer.status === "offered" ? "Your offer is ready" : offer.status === "accepted" ? "Offer accepted" : offer.status === "declined" ? "Offer declined" : "Offer expired"}</h3>
               <p>Department: <b>{offer.department}</b></p>
               <p>Issued: {new Date(offer.issuedAt).toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone})</p>
-              <p>Response deadline: <b>{new Date(offer.expiresAt).toLocaleString()} ({Intl.DateTimeFormat().resolvedOptions().timeZone})</b></p>
+              
               {offer.status === "offered" ? (
                 <>
-                  <p>Your response must be recorded before the exact deadline above. The server timestamp, not the browser clock, determines whether your response is on time.</p>
+                  <p>You can respond to this offer at any time. There is no 48-hour response deadline.</p>
                   <div className="page-actions">
                     <button type="button" className="button" disabled={offerBusy} onClick={() => void respondToOffer("accept")}>{offerBusy ? "Saving…" : "Accept offer"}</button>
                     <button type="button" className="button button-quiet" disabled={offerBusy} onClick={() => void respondToOffer("decline")}>Decline offer</button>
