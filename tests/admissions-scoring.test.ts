@@ -4,7 +4,7 @@ import {
   ADMISSIONS_COMPONENTS,
   ADMISSIONS_RULESET_STATUS,
   ADMISSIONS_RULESET_VERSION,
-  APPROVED_PROGRESSION_THRESHOLDS,
+  PROPOSED_PROGRESSION_THRESHOLDS,
   LIVE_ADMISSIONS_DECISIONS_ENABLED,
   calculateWeightedAdmissionsScore,
   evaluateFinalGate,
@@ -12,9 +12,9 @@ import {
   isCompleteAdmissionsScore,
 } from "../lib/admissions/scoring.ts";
 
-test("publishes the approved, versioned baseline while keeping live decisions disabled", () => {
-  assert.equal(ADMISSIONS_RULESET_VERSION, "t4sc-admissions-2026-11-27-approved-baseline-v1");
-  assert.equal(ADMISSIONS_RULESET_STATUS, "approved-baseline-pending-evaluator-and-route-validation");
+test("publishes the draft, versioned prototype while keeping live decisions disabled", () => {
+  assert.equal(ADMISSIONS_RULESET_VERSION, "t4sc-2026-11-27-draft-1");
+  assert.equal(ADMISSIONS_RULESET_STATUS, "draft-not-for-production");
   assert.equal(LIVE_ADMISSIONS_DECISIONS_ENABLED, false);
 });
 
@@ -58,14 +58,14 @@ test("rejects non-finite, negative and above-maximum component marks", () => {
   assert.throws(()=>calculateWeightedAdmissionsScore({practicalAssessment:Number.POSITIVE_INFINITY}),RangeError);
 });
 
-test("approved initial gate remains pending until both shared components exist", () => {
+test("draft initial gate remains pending until both shared components exist", () => {
   const result=evaluateInitialGate({commonReasoning:12});
   assert.equal(result.state,"pending");
   assert.equal(result.weightedScore,null);
   assert.equal(result.liveDecision,false);
 });
 
-test("approved initial gate enforces both component floors and the combined 21/35 threshold", () => {
+test("draft initial gate enforces both component floors and the combined 21/35 threshold", () => {
   const passes=evaluateInitialGate({commonReasoning:12,learningPotential:18});
   const belowFloor=evaluateInitialGate({commonReasoning:5,learningPotential:20});
   const belowCombined=evaluateInitialGate({commonReasoning:6,learningPotential:10});
@@ -75,16 +75,16 @@ test("approved initial gate enforces both component floors and the combined 21/3
   assert.ok(belowFloor.reasons.some(x=>x.includes("Common Reasoning")));
   assert.equal(belowCombined.state,"not-qualified");
   assert.ok(belowCombined.reasons.some(x=>x.includes("21/35")));
-  assert.equal(APPROVED_PROGRESSION_THRESHOLDS.initial.maximumCombinedWeighted,35);
+  assert.equal(PROPOSED_PROGRESSION_THRESHOLDS.initial.maximumCombinedWeighted,35);
 });
 
-test("approved final gate requires every scored component", () => {
+test("draft final gate requires every scored component", () => {
   const result=evaluateFinalGate({commonReasoning:12,departmentAssessment:20,learningPotential:20});
   assert.equal(result.state,"pending");
   assert.equal(result.weightedScore,null);
 });
 
-test("approved final gate requires all component floors and 70/100", () => {
+test("draft final gate requires all component floors and 70/100", () => {
   const passes=evaluateFinalGate({commonReasoning:10,departmentAssessment:16,learningPotential:16,practicalAssessment:30});
   const highTotalLowFloor=evaluateFinalGate({commonReasoning:5,departmentAssessment:20,learningPotential:20,practicalAssessment:40});
   const floorsOnly=evaluateFinalGate({commonReasoning:6,departmentAssessment:10,learningPotential:10,practicalAssessment:20});
