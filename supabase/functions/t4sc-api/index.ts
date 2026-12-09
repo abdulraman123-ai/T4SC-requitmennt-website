@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { scoreObjectiveAnswers } from "./_shared/assessment-scoring.ts";
 import { hashAttemptToken, isResponsePayload, isResponseVersion } from "./_shared/attempt-security.ts";
 import { validateApplicationV1 } from "./_shared/application-validation.ts";
+import { isApplicationOwnedByUser } from "./_shared/application-owner.ts";
 import { constantTimeEqual, sha256Hex } from "./_shared/proxy-security.ts";
 
 const departments = ["AI & Machine Learning","Game Development","Full Stack Development & System Architecture","Cybersecurity & Systems Security"];
@@ -19,29 +20,12 @@ function validUuid(value: unknown): value is string {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 async function ensureApplicationOwner(
-  db: ReturnType<typeof createClient>,
+  _db: ReturnType<typeof createClient>,
   application: { id: string; auth_user_id?: string | null },
   user: { id: string; email?: string | null },
   requestedEmail: string,
 ): Promise<boolean> {
-  const normalizedEmail = requestedEmail.trim().toLowerCase();
-  if (!user.email || user.email.trim().toLowerCase() !== normalizedEmail) return false;
-  if (application.auth_user_id) return application.auth_user_id === user.id;
-
-  const { data: claimed, error: claimError } = await db.from("applications")
-    .update({ auth_user_id: user.id })
-    .eq("id", application.id)
-    .is("auth_user_id", null)
-    .select("id")
-    .maybeSingle();
-  if (claimError) return false;
-  if (claimed) return true;
-
-  const { data: current, error: currentError } = await db.from("applications")
-    .select("auth_user_id")
-    .eq("id", application.id)
-    .maybeSingle();
-  return !currentError && current?.auth_user_id === user.id;
+  return isApplicationOwnedByUser(application, user, requestedEmail);
 }
 
 function receipt(data: { id: string; submitted_at: string; scoring_status: string }, pathway: string) {
@@ -75,9 +59,9 @@ Deno.serve(async (request: Request) => {
 
     const proxyProtectedAction =
       body.action === "applicant_signup" ||
-      (body.action === "application_submit" && body.applicationSchemaVersion === "t4sc-application-v1") ||
-      ["attempt_start", "attempt_read", "attempt_save", "offer_respond", "community_access"].includes(body.action) ||
-      (body.action === "assessment_submit" && (body.attemptId !== undefined || body.attemptToken !== undefined));
+      ["application_submit", "status_lookup", "assessment_submit", "attempt_start", "attempt_read", "attempt_save",
+        "offer_respond", "community_access", "reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status",
+        "account_delete"].includes(body.action);
 
     if (proxyProtectedAction) {
       const suppliedProxySecret = request.headers.get("x-t4sc-api-proxy-secret") || "";
@@ -92,6 +76,223 @@ Deno.serve(async (request: Request) => {
       if (proxySecretError || !proxySecret || !constantTimeEqual(suppliedHash, proxySecret.secret_sha256)) {
         return json({ error: "This request must use the authorised T4SC application server." }, 401);
       }
+    }
+
+
+    if (body.action === "account_delete") {
+      if (!authenticatedApplicant?.id || !authenticatedApplicant.email) {
+        return json({ error: "Sign in to the account you want to delete." }, 401);
+      }
+      if (body.confirmation !== "DELETE") {
+        return json({ error: "Type DELETE to confirm account removal." }, 400);
+      }
+
+      const userId = authenticatedApplicant.id;
+      const email = authenticatedApplicant.email.trim().toLowerCase();
+
+      const { data: membership, error: membershipError } = await db.from("reviewer_memberships")
+        .select("role,is_active")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (membershipError) {
+        return json({ error: "Your T4SC permissions could not be checked. Please retry." }, 503);
+      }
+
+      const { data: ownedObjects, error: storageError } = await db.schema("storage")
+        .from("objects")
+        .select("id")
+        .eq("owner_id", userId)
+        .limit(1);
+      if (storageError) {
+        return json({ error: "Your uploaded files could not be checked. Contact T4SC support before deleting this account." }, 503);
+      }
+      if (ownedObjects && ownedObjects.length > 0) {
+        return json({ error: "This account owns uploaded files. Contact T4SC support to transfer or remove those files before deleting the account." }, 409);
+      }
+
+      let adminMembershipDisabled = false;
+      if (membership?.role === "admissions_admin" && membership.is_active === true) {
+        const { error: disableError } = await db.from("reviewer_memberships")
+          .update({ is_active: false })
+          .eq("user_id", userId)
+          .eq("role", "admissions_admin")
+          .eq("is_active", true);
+        if (disableError) {
+          return json({ error: "Your administrator access could not be safely checked. Please retry." }, 503);
+        }
+        adminMembershipDisabled = true;
+
+        const { count: remainingAdmins, error: adminCountError } = await db.from("reviewer_memberships")
+          .select("user_id", { count: "exact", head: true })
+          .eq("role", "admissions_admin")
+          .eq("is_active", true);
+        if (adminCountError || remainingAdmins === null) {
+          await db.from("reviewer_memberships").update({ is_active: true }).eq("user_id", userId);
+          return json({ error: "The remaining administrator count could not be verified. No account was deleted." }, 503);
+        }
+        if (remainingAdmins < 1) {
+          await db.from("reviewer_memberships").update({ is_active: true }).eq("user_id", userId);
+          return json({ error: "You cannot delete the last active T4SC administrator. Assign another active administrator first." }, 409);
+        }
+      }
+
+      const restoreAdminMembership = async () => {
+        if (adminMembershipDisabled) {
+          await db.from("reviewer_memberships")
+            .update({ is_active: true })
+            .eq("user_id", userId)
+            .eq("role", "admissions_admin");
+        }
+      };
+
+      const [notesUpdate, historyUpdate, decisionUpdate] = await Promise.all([
+        db.from("reviewer_notes")
+          .update({ reviewer_email: email })
+          .eq("reviewer_id", userId),
+        db.from("reviewer_status_history")
+          .update({ reviewer_email: email })
+          .eq("reviewer_id", userId),
+        db.from("admissions_decision_events")
+          .update({ actor_email: email })
+          .eq("actor_id", userId),
+      ]);
+      if (notesUpdate.error || historyUpdate.error || decisionUpdate.error) {
+        await restoreAdminMembership();
+        return json({ error: "Your reviewer history could not be preserved, so the account was not deleted." }, 503);
+      }
+
+      const { data: ownedApplications, error: applicationsQueryError } = await db.from("applications")
+        .select("id")
+        .eq("auth_user_id", userId);
+      if (applicationsQueryError) {
+        await restoreAdminMembership();
+        return json({ error: "Your linked application records could not be checked. No account was deleted." }, 503);
+      }
+
+      const { error: detachError } = await db.from("applications")
+        .update({ auth_user_id: null })
+        .eq("auth_user_id", userId);
+      if (detachError) {
+        await restoreAdminMembership();
+        return json({ error: "Your application records could not be safely preserved. No account was deleted." }, 503);
+      }
+
+      const { error: deleteError } = await db.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        const applicationIds = (ownedApplications ?? []).map((application) => application.id);
+        if (applicationIds.length > 0) {
+          await db.from("applications").update({ auth_user_id: userId }).in("id", applicationIds);
+        }
+        await restoreAdminMembership();
+        return json({ error: "Supabase could not delete this account. Your login has been kept; please retry or contact T4SC support." }, 503);
+      }
+
+      return json({
+        deleted: true,
+        preservedApplicationCount: ownedApplications?.length ?? 0,
+      }, 200);
+    }
+
+    if (["reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status"].includes(body.action)) {
+      if (!authenticatedApplicant) {
+        return json({ error: "Sign in with an authorised T4SC reviewer account." }, 401);
+      }
+
+      const { data: membership, error: membershipError } = await db.from("reviewer_memberships")
+        .select("role,is_active")
+        .eq("user_id", authenticatedApplicant.id)
+        .maybeSingle();
+      if (membershipError) {
+        return json({ error: "Reviewer permissions could not be checked. Please retry." }, 503);
+      }
+      if (!membership || membership.is_active !== true ||
+          !["reviewer", "admissions_admin"].includes(membership.role)) {
+        return json({ error: "Your T4SC account does not have reviewer access." }, 403);
+      }
+
+      if (body.action === "reviewer_list") {
+        const { data: applications, error } = await db.from("applications")
+          .select("id,reference,preferred_name,email,country,region,department,assessment_level,status,created_at,updated_at")
+          .order("created_at", { ascending: false })
+          .limit(200);
+        if (error) return json({ error: "The reviewer application list could not be loaded." }, 503);
+        return json({ applications: applications ?? [] });
+      }
+
+      const reference = typeof body.reference === "string" ? body.reference.trim().toUpperCase() : "";
+      if (!reference || reference.length > 40) {
+        return json({ error: "Enter a valid application reference." }, 400);
+      }
+      const { data: application, error: applicationError } = await db.from("applications")
+        .select("id,reference,preferred_name,email,country,region,department,assessment_level,motivation,experience,why_department,problem_to_solve,tools_topics,weekly_availability,session_availability,session_details,device_access,internet_access,accessibility_needs,rules_accepted,honesty_accepted,privacy_accepted,status,created_at,updated_at")
+        .eq("reference", reference)
+        .maybeSingle();
+      if (applicationError) return json({ error: "The application could not be loaded." }, 503);
+      if (!application) return json({ error: "No application matches that reference." }, 404);
+
+      if (body.action === "reviewer_detail") {
+        const [submissionsResult, scoresResult, notesResult, historyResult] = await Promise.all([
+          db.from("assessment_submissions")
+            .select("pathway,level,answers,objective_score,objective_max,scoring_status,scoring_version,submitted_at")
+            .eq("application_id", application.id)
+            .order("submitted_at", { ascending: true }),
+          db.from("assessment_score_records")
+            .select("pathway,department,experience_route,score_status,raw_score,raw_maximum,weighted_score,weighted_maximum,criterion_scores,evidence,confidence,bank_version,rubric_version,evaluator_version,ruleset_version,failure_code,scored_at")
+            .eq("application_id", application.id),
+          db.from("reviewer_notes")
+            .select("note,reviewer_id,reviewer_email,created_at")
+            .eq("application_id", application.id)
+            .order("created_at", { ascending: true }),
+          db.from("reviewer_status_history")
+            .select("previous_status,new_status,reviewer_id,reviewer_email,reason,created_at")
+            .eq("application_id", application.id)
+            .order("created_at", { ascending: true }),
+        ]);
+        if (submissionsResult.error || scoresResult.error || notesResult.error || historyResult.error) {
+          return json({ error: "The application review evidence could not be loaded." }, 503);
+        }
+        return json({
+          application,
+          submissions: submissionsResult.data ?? [],
+          scoreRecords: scoresResult.data ?? [],
+          notes: notesResult.data ?? [],
+          statusHistory: historyResult.data ?? [],
+          reviewerRole: membership.role,
+        });
+      }
+
+      if (body.action === "reviewer_set_status") {
+        if (membership.role !== "admissions_admin") {
+          return json({ error: "Only an admissions administrator can update review status." }, 403);
+        }
+        const newStatus = typeof body.newStatus === "string" ? body.newStatus : "";
+        const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+        const allowedReviewStatuses = ["needs_review", "general_screening", "department_assessment", "practical_task", "clarification", "under_review"];
+        if (!allowedReviewStatuses.includes(newStatus) || !reason || reason.length > 1000) {
+          return json({ error: "Choose a non-final review stage and provide a reason of up to 1,000 characters." }, 400);
+        }
+        const { data: statusResult, error: statusError } = await db.rpc("t4sc_update_application_review_status", {
+          p_application_id: application.id,
+          p_reviewer_id: authenticatedApplicant.id,
+          p_new_status: newStatus,
+          p_reason: reason,
+        });
+        if (statusError || !statusResult) {
+          return json({ error: "The application status could not be updated. It may already be in a final or closed state." }, 409);
+        }
+        return json({ statusUpdate: statusResult }, 200);
+      }
+
+      const note = typeof body.note === "string" ? body.note.trim() : "";
+      if (!note || note.length > 4000) {
+        return json({ error: "Reviewer notes must contain between 1 and 4,000 characters." }, 400);
+      }
+      const { data: savedNote, error: noteError } = await db.from("reviewer_notes")
+        .insert({ application_id: application.id, reviewer_id: authenticatedApplicant.id, note })
+        .select("note,reviewer_id,created_at")
+        .single();
+      if (noteError || !savedNote) return json({ error: "The reviewer note could not be saved." }, 503);
+      return json({ note: savedNote }, 201);
     }
 
     if (body.action === "applicant_signup") {
@@ -170,7 +371,7 @@ Deno.serve(async (request: Request) => {
         }
 
         const { data, error } = await db.from("applications").insert({
-          auth_user_id: authenticatedApplicant.id,
+          auth_user_id: authenticatedApplicant?.id ?? null,
           full_name: app.preferredName,
           preferred_name: app.preferredName,
           email: app.email,
@@ -205,9 +406,12 @@ Deno.serve(async (request: Request) => {
         return json({ reference: data.reference }, 201);
       }
 
-      // Backward compatibility for the older production form while this feature
-      // branch is reviewed and merged. New-form submissions use the versioned
-      // schema above; the legacy path is removed after the old client is retired.
+      if (authenticatedApplicant &&
+          (!authenticatedApplicant.email || typeof body.email !== "string" ||
+           authenticatedApplicant.email.trim().toLowerCase() !== body.email.trim().toLowerCase())) {
+        return json({ error: "Use the email address linked to your signed-in T4SC account." }, 403);
+      }
+
       const legacyRequired = ["preferredName","email","country","region","primaryDepartment","whyDepartment","experienceLevel","triedBuilt","motivation","problemToSolve","weeklyAvailability","sessionAvailability","deviceAccess","internetAccess"];
       for (const field of legacyRequired) if (typeof body[field] !== "string" || !body[field].trim()) return json({ error: "Please complete all required fields." }, 400);
       if (!validEmail(body.email)) return json({ error: "Enter a valid email address." }, 400);
@@ -215,6 +419,7 @@ Deno.serve(async (request: Request) => {
       if (body.secondaryInterest && (!departments.includes(body.secondaryInterest) || body.secondaryInterest === body.primaryDepartment)) return json({ error: "Choose a different alternative department." }, 400);
       if (!body.rulesAccepted || !body.honestyAccepted || !body.privacyAccepted) return json({ error: "Please accept the community rules and honesty declaration." }, 400);
       const { data, error } = await db.from("applications").insert({
+        auth_user_id: authenticatedApplicant.id,
         full_name: body.preferredName.trim(), preferred_name: body.preferredName.trim(),
         email: body.email.trim().toLowerCase(), country: body.country.trim(), region: body.region.trim(),
         alternative_contact: body.alternativeContact || null, department: body.primaryDepartment,
@@ -280,6 +485,9 @@ Deno.serve(async (request: Request) => {
 
     if (body.action === "status_lookup") {
       if (typeof body.reference !== "string" || !validEmail(body.email)) return json({ error: "Enter your application reference and a valid email address." }, 400);
+      if (authenticatedApplicant && authenticatedApplicant.email?.trim().toLowerCase() !== body.email.trim().toLowerCase()) {
+        return json({ error: "Use the email address linked to your signed-in applicant account." }, 403);
+      }
       const { data, error } = await db.from("applications").select("id,auth_user_id,reference,preferred_name,status,created_at,updated_at")
         .eq("reference", body.reference.trim().toUpperCase())
         .eq("email", body.email.trim().toLowerCase()).maybeSingle();
@@ -405,8 +613,10 @@ if (body.action === "attempt_start") {
         .eq("reference", body.reference.trim().toUpperCase())
         .eq("email", body.email.trim().toLowerCase()).maybeSingle();
       if (lookupError || !application) return json({ error: "We could not verify this application. Check your reference and email." }, 404);
-      if (!authenticatedApplicant || !(await ensureApplicationOwner(db, application, authenticatedApplicant, body.email))) {
-        return json({ error: "Sign in with the verified account linked to this application." }, 403);
+      if (body.attemptId !== undefined || body.attemptToken !== undefined) {
+        if (!authenticatedApplicant || !(await ensureApplicationOwner(db, application, authenticatedApplicant, body.email))) {
+          return json({ error: "Sign in with the verified account linked to this application." }, 403);
+        }
       }
 
       const level = application.assessment_level;
@@ -447,6 +657,38 @@ if (body.action === "attempt_start") {
           }, 200);
         }
         return json({ error: "An official attempt already exists for this component. Resume it on the device where it was started, or contact T4SC support for a verified technical/accessibility issue." }, 409);
+      }
+
+      // New attempts may start only from an approved bank during an active admissions cycle.
+      // Existing attempts are handled above so applicants can safely resume their saved work.
+      const bankPathway = body.pathway === "department"
+        ? "department:" + department
+        : body.pathway === "practical"
+          ? "practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level)
+          : body.pathway;
+      const { data: approvedBank, error: bankError } = await db.from("assessment_bank_content")
+        .select("bank_version")
+        .eq("pathway", bankPathway)
+        .eq("approval_status", "approved")
+        .limit(1)
+        .maybeSingle();
+      if (bankError) {
+        return json({ error: "The official assessment bank could not be checked. No attempt was started; please retry later." }, 503);
+      }
+      if (!approvedBank) {
+        return json({ error: "The official assessment for this stage is still being finalized. Your application is saved, and no assessment attempt has been started." }, 409);
+      }
+
+      const { data: activeCycle, error: cycleError } = await db.from("admission_cycles")
+        .select("id")
+        .eq("status", "active")
+        .limit(1)
+        .maybeSingle();
+      if (cycleError) {
+        return json({ error: "The admissions schedule could not be checked. No attempt was started; please retry later." }, 503);
+      }
+      if (!activeCycle) {
+        return json({ error: "The next T4SC admissions cycle has not opened yet. Your application is saved, and no assessment attempt has been started." }, 409);
       }
 
       const now = new Date().toISOString();
@@ -603,10 +845,11 @@ if (body.action === "attempt_start") {
         .eq("reference", body.reference.trim().toUpperCase())
         .eq("email", body.email.trim().toLowerCase()).maybeSingle();
       if (lookupError || !application) return json({ error: "We could not verify this application. Check your reference and email." }, 404);
-      if (body.attemptId !== undefined || body.attemptToken !== undefined) {
-        if (!authenticatedApplicant || !(await ensureApplicationOwner(db, application, authenticatedApplicant, body.email))) {
-          return json({ error: "Sign in with the verified account linked to this application." }, 403);
-        }
+      if (!authenticatedApplicant || !(await ensureApplicationOwner(db, application, authenticatedApplicant, body.email))) {
+        return json({ error: "Sign in with the verified account linked to this application." }, 403);
+      }
+      if (!validUuid(body.attemptId) || !validUuid(body.attemptToken)) {
+        return json({ error: "An official assessment attempt is required before submitting answers." }, 400);
       }
 
       const level = application.assessment_level;
