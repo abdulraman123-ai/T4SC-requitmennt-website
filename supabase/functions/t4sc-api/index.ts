@@ -445,7 +445,7 @@ Deno.serve(async (request: Request) => {
           declaration_version: app.declarationVersion,
           privacy_notice_version: app.privacyNoticeVersion,
           status: "submitted",
-        }).select("reference").single();
+        }).select("id,reference").single();
         if (error) return json({ error: "We could not save your application. Please try again later." }, 503);
         const { data: cycle } = await db.from("admission_cycles").select("id").eq("status", "active").limit(1).maybeSingle();
         await db.from("application_admissions").upsert({
