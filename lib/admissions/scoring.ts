@@ -151,13 +151,13 @@ export function evaluateInitialGate(
     (learning / ADMISSIONS_COMPONENTS.learningPotential.rawMaximum) * ADMISSIONS_COMPONENTS.learningPotential.weightedMaximum;
   const reasons: string[] = [];
 
-  if (common < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumRaw.commonReasoning) {
+  if (common < PROPOSED_PROGRESSION_THRESHOLDS.initial.minimumRaw.commonReasoning) {
     reasons.push("Common Reasoning is below the proposed component minimum (6/12).");
   }
-  if (learning < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumRaw.learningPotential) {
+  if (learning < PROPOSED_PROGRESSION_THRESHOLDS.initial.minimumRaw.learningPotential) {
     reasons.push("Learning Potential is below the approved component minimum (10/20).");
   }
-  if (combinedWeighted < APPROVED_PROGRESSION_THRESHOLDS.initial.minimumCombinedWeighted) {
+  if (combinedWeighted < PROPOSED_PROGRESSION_THRESHOLDS.initial.minimumCombinedWeighted) {
     reasons.push("Combined weighted initial score is below the proposed threshold (21/35).");
   }
 
@@ -187,13 +187,13 @@ export function evaluateFinalGate(input: RawAdmissionsScores): GateEvaluation {
 
   const reasons: string[] = [];
   for (const component of COMPONENT_KEYS) {
-    const minimum = APPROVED_PROGRESSION_THRESHOLDS.final.minimumRaw[component];
+    const minimum = PROPOSED_PROGRESSION_THRESHOLDS.final.minimumRaw[component];
     const score = scoring.rawScores[component];
     if (score !== null && score < minimum) {
       reasons.push(component + " is below the proposed component minimum.");
     }
   }
-  if (scoring.weightedTotal < APPROVED_PROGRESSION_THRESHOLDS.final.minimumOverallWeighted) {
+  if (scoring.weightedTotal < PROPOSED_PROGRESSION_THRESHOLDS.final.minimumOverallWeighted) {
     reasons.push("Overall weighted score is below the proposed final threshold (70/100).");
   }
 
