@@ -41,6 +41,28 @@ const stages = [
 const label = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const dateLabel = (value?: string) => value ? new Date(value).toLocaleString() : "—";
 
+
+function ScoreSubmissionForm({ submission, saving, onSave }: { submission: Record<string, any>; saving: boolean; onSave: (pathway: string, rawScore: number, rawMaximum: number, evidence: string) => Promise<void> }) {
+  const [rawScore, setRawScore] = useState(String(submission.objective_score ?? ""));
+  const [rawMaximum, setRawMaximum] = useState(String(submission.objective_max ?? ""));
+  const [evidence, setEvidence] = useState("");
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    const score = Number(rawScore), maximum = Number(rawMaximum);
+    if (!Number.isFinite(score) || !Number.isFinite(maximum) || maximum <= 0 || score < 0 || score > maximum || evidence.trim().length < 20) return;
+    await onSave(submission.pathway, score, maximum, evidence.trim());
+    setEvidence("");
+  }
+  return (
+    <form className="form-stack" onSubmit={submit}>
+      <label className="form-field"><span>Reviewer score</span><input type="number" min="0" step="0.25" value={rawScore} onChange={(event) => setRawScore(event.target.value)} required/></label>
+      <label className="form-field"><span>Maximum rubric marks</span><input type="number" min="0.25" step="0.25" value={rawMaximum} onChange={(event) => setRawMaximum(event.target.value)} required/></label>
+      <label className="form-field"><span>Evidence and rubric rationale (minimum 20 characters)</span><textarea rows={3} maxLength={4000} value={evidence} onChange={(event) => setEvidence(event.target.value)} required/></label>
+      <button className="button button-quiet" disabled={saving || !evidence.trim() || evidence.trim().length < 20}>{saving ? "Saving score…" : "Save reviewed score"}</button>
+    </form>
+  );
+}
+
 export default function Admin() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -55,6 +77,7 @@ export default function Admin() {
   const [reason, setReason] = useState("");
   const [newStatus, setNewStatus] = useState("needs_review");
   const [saving, setSaving] = useState(false);
+  const [scoringPathway, setScoringPathway] = useState("");
   const [notice, setNotice] = useState("");
 
   const postReviewer = useCallback(async (body: Record<string, unknown>) => {
@@ -118,6 +141,22 @@ export default function Admin() {
     if (selectedReference) void loadDetail(selectedReference);
     else setDetail(null);
   }, [selectedReference, loadDetail]);
+
+  async function saveScore(pathway: string, rawScore: number, rawMaximum: number, evidence: string) {
+    if (!selectedReference) return;
+    setScoringPathway(pathway);
+    setError("");
+    setNotice("");
+    try {
+      await postReviewer({ action: "reviewer_score_submission", reference: selectedReference, pathway, rawScore, rawMaximum, evidence });
+      await loadDetail(selectedReference);
+      setNotice("Assessment score saved. The applicant's score record is updated immediately.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The assessment score could not be saved.");
+    } finally {
+      setScoringPathway("");
+    }
+  }
 
   async function saveNote(event: React.FormEvent) {
     event.preventDefault();
