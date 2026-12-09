@@ -36,6 +36,7 @@ export default function Portal() {
   const [offerError, setOfferError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [communityWelcome, setCommunityWelcome] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +60,20 @@ export default function Portal() {
     void loadVerifiedEmail();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!verifiedEmail) return;
+    let active = true;
+    async function checkCommunityEligibility() {
+      try {
+        const response = await fetch("/api/community-access?status=1", { cache: "no-store", credentials: "same-origin" });
+        const data = await response.json();
+        if (active && response.ok && data.eligible === true && data.available === true) setCommunityWelcome(true);
+      } catch { /* Portal status lookup remains available if this check is unavailable. */ }
+    }
+    void checkCommunityEligibility();
+    return () => { active = false; };
+  }, [verifiedEmail]);
 
   async function check(e: React.FormEvent) {
     e.preventDefault();
@@ -122,6 +137,17 @@ export default function Portal() {
 
   return (
     <main className="page-shell">
+      {communityWelcome && (
+        <div role="dialog" aria-modal="true" aria-labelledby="community-welcome-title" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 20, background: "rgba(3, 8, 20, 0.78)", backdropFilter: "blur(8px)" }}>
+          <section className="community-access-card" style={{ width: "min(100%, 520px)", padding: 32, position: "relative", background: "var(--panel, #101a2c)", border: "1px solid rgba(255,255,255,.16)", borderRadius: 20, boxShadow: "0 24px 80px rgba(0,0,0,.4)" }}>
+            <button type="button" className="button button-quiet" aria-label="Close welcome message" onClick={() => setCommunityWelcome(false)} style={{ position: "absolute", top: 14, right: 14, minWidth: 40 }}>×</button>
+            <span className="section-kicker">T4SC ADMISSION CONFIRMED</span>
+            <h2 id="community-welcome-title">Welcome to T4SC!</h2>
+            <p>Your admission is confirmed. You can now join the official T4SC Telegram community.</p>
+            <a className="button" href="/api/community-access" rel="noopener noreferrer">Join T4SC on Telegram <ArrowUpRight size={15} /></a>
+          </section>
+        </div>
+      )}
       <section className="page-hero" data-reveal>
         <span className="eyebrow">PRIVATE APPLICANT PORTAL</span>
         <h1>Your application.<br /><span className="gradient-text">Your progress.</span></h1>
