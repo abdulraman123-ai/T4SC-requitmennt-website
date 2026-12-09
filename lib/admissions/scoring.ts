@@ -39,7 +39,7 @@ export const PROPOSED_PROGRESSION_THRESHOLDS = {
 } as const;
 
 /** @deprecated Kept as a compatibility alias; the thresholds are approved. */
-export const DRAFT_PROGRESSION_THRESHOLDS = APPROVED_PROGRESSION_THRESHOLDS;
+export const DRAFT_PROGRESSION_THRESHOLDS = PROPOSED_PROGRESSION_THRESHOLDS;
 
 export interface WeightedAdmissionsScore {
   rulesetVersion: typeof ADMISSIONS_RULESET_VERSION;
