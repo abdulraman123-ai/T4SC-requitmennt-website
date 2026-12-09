@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { callT4SCApi } from "@/lib/t4sc-api";
 import { getVerifiedApplicantContext } from "@/lib/applicant-auth";
+import type { T4SCApiAction } from "@/lib/t4sc-api-policy";
 
 const allowedActions = new Set([
   "reviewer_list",
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Sign in with your authorised T4SC reviewer account." }, { status: 401, headers: noStore });
     }
 
-    const result = await callT4SCApi(body.action, body, reviewer.accessToken);
+    const result = await callT4SCApi(body.action as T4SCApiAction, body, reviewer.accessToken);
     return NextResponse.json(result.data, { status: result.status, headers: noStore });
   } catch {
     return NextResponse.json({ error: "The reviewer request could not be processed." }, { status: 400, headers: noStore });
