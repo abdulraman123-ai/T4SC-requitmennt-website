@@ -1,7 +1,7 @@
 # T4SC admissions and application system — implementation status
 
 **Specification basis:** T4SC AI Developer Execution Pack v1.0, 27 November 2026  
-**Scoring ruleset:** `t4sc-2026-11-27-draft-1` — inactive for live decisions  
+**Scoring ruleset:** `t4sc-2026-11-27-draft-1` — draft only; numeric thresholds are not approved for live decisions  
 **Application schema:** `t4sc-application-v1`  
 **Legacy assessment-key version:** `legacy-ui-sample-v0`  
 **Git branch:** `feat/admissions-scoring-core-draft`  
@@ -40,22 +40,22 @@ The form saves a local draft and shows live word/character counts. The server va
 
 Each weighted contribution uses raw score / raw maximum × weighted maximum. Full precision is retained internally. Missing marks remain null; the total is unavailable until all four component marks exist. Invalid and out-of-range marks are rejected.
 
-Candidate initial/final qualification thresholds exist only in the draft module for inspection and boundary tests. They are not active rules:
+Candidate initial/final qualification thresholds exist only as proposed prototype values for unit tests. The admissions source pack explicitly leaves numeric cutoffs and route calibration unresolved pending pilot evidence. They are not approved rules:
 - `ADMISSIONS_RULESET_STATUS = "draft-not-for-production"`
 - `LIVE_ADMISSIONS_DECISIONS_ENABLED = false`
 - No production applicant API or Edge Function uses this module to issue an admission decision.
 
-Exact thresholds/component minima still require approval and route-level calibration. Automated written/practical evaluator outputs must be validated against independently marked reference samples before a live admissions decision is enabled.
+The four-component arithmetic is a prototype only; do not display its total as an official final score until the complete bank, evaluator and weights have been validated. Automated written/practical evaluator outputs must be validated against independently marked reference samples before a live admissions decision is enabled.
 
 ### 3. Objective assessment scoring and final submission protection
 
 Migration `0004_assessment_submission_security` is applied. The deployed Edge Function retrieves objective answer keys from `public.assessment_answer_keys` using the stored application department and experience route, then calculates objective marks server-side.
 
-The answer-key table contains 42 entries for the simplified legacy forms: six Common Reasoning questions and three questions for each of 12 department/route combinations. Rows are tagged `legacy-ui-sample-v0`. Separately, migration `0009_assessment_bank_content` added the private assessment-bank content table. It currently contains an LP-A v0.1 record with 10 questions and a 20-mark maximum; its approval status is `draft_not_approved`. It is not yet exposed to applicants or used for admissions scoring.
+The answer-key table contains 42 entries for simplified legacy UI samples: six Common Reasoning questions and three questions for each of 12 department/route combinations. Rows are tagged `legacy-ui-sample-v0` and are not the official assessment bank.
 
-This is **not** the complete official assessment bank in the execution pack. It does not include the complete CR-A v0.2 or the 12-question department routes. LP-A v0.1 has been stored as a private draft bank in Supabase, but it is not exposed through the applicant UI or attempt API and cannot be started. Do not market the legacy mini-screens as the official examination.
+The private `assessment_bank_content` table now contains 26 source-bank records: CR-A v0.2, LP-A v0.1, all 12 department routes and all 12 practical routes. Every record remains `draft_not_approved`; source text records `applicantExposure = blocked_until_approval`. The content exists in the database but is not approved for applicant exposure or live scoring. Do not market the legacy mini-screens as the official examination.
 
-The database enforces one final submission per application/component using a unique index. Idempotency keys allow a retry after a lost HTTP response to return the existing receipt. A missing answer key or scoring/evaluation issue becomes technical review/pending, not an invented zero. The overall weighted admission score is not produced.
+The database enforces one final submission per application/component using a unique index. Idempotency keys allow a retry after a lost HTTP response to return the existing receipt. A missing answer key or scoring/evaluation issue becomes technical review/pending, not an invented zero. The overall weighted admission score is not produced. Six submissions are tagged objective-only legacy samples and one remains pending rubric scoring; none is a valid final score out of 100.
 
 ### 4. Server-owned attempts and autosave
 
@@ -67,6 +67,8 @@ Migration `0005_assessment_attempts` is applied. The deployed Edge Function prov
 The browser generates a random UUID bearer token; only its SHA-256 hash is stored in Supabase. The applicant screens for Common Reasoning, department and practical stages are connected to the attempt API. They include Start/Resume, 10-second checkpoint saves after changes, local checkpoint recovery, visible Saving/Saved/Not confirmed states, explicit save-on-navigation/final-submit and final submission tied to the official attempt.
 
 The attempt table has RLS enabled, and browser roles have no table grants. The server owns the attempt start and save timestamps. `expires_at` currently remains null because a final per-component time-limit policy has not been configured. Controlled technical/accessibility reopening is not yet implemented.
+
+The deployed `t4sc-api` function now allows an existing attempt to be resumed, but blocks creation of any new attempt unless the matching assessment bank is approved and an admissions cycle is active. Assessment submission also requires a verified applicant account and official attempt credentials.
 
 ### 5. Experience-route name
 
