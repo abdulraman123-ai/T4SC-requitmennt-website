@@ -940,33 +940,7 @@ if (body.action === "attempt_start") {
       if (existingError) return json({ error: "We could not verify the assessment state. Please retry." }, 503);
       if (existing) {
         if (idempotencyKey && existing.submission_idempotency_key === idempotencyKey) {
-          const scoreRecord = {
-        application_id: application.id,
-        pathway: body.pathway === "practical" ? "practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level) : pathway,
-        department,
-        experience_route: level,
-        score_status: "scored",
-        raw_score: scored.score,
-        raw_maximum: scored.maximum,
-        weighted_score: scored.percentage,
-        weighted_maximum: 100,
-        criterion_scores: scored.evidence,
-        evidence: [{ source: "server_auto_rubric", objectiveScore: scored.objectiveScore, objectiveMaximum: scored.objectiveMaximum, rubricScore: scored.rubricScore, rubricMaximum: scored.rubricMaximum }],
-        confidence: 0.85,
-        bank_version: bankRecord?.bank_version ?? "current-screening-bank",
-        rubric_version: scoringVersion,
-        evaluator_version: scoringVersion,
-        ruleset_version: "t4sc-admissions-pass-70-v1",
-        scored_at: new Date().toISOString(),
-      };
-      const { error: scoreSaveError } = await db.from("assessment_score_records")
-        .upsert(scoreRecord, { onConflict: "application_id,pathway" });
-      if (scoreSaveError) {
-        await db.from("assessment_submissions").update({ scoring_status: "score_save_failed" }).eq("id", saved.id);
-        return json({ ...receipt(saved, pathway), warning: "Your submission was received, but the score could not be saved. Please refresh the portal shortly." }, 201);
-      }
-
-      if (activeAttempt && activeAttempt.status === "active") {
+          if (activeAttempt && activeAttempt.status === "active") {
             const submittedAt = new Date().toISOString();
             await db.from("assessment_attempts")
               .update({ status: "submitted", submitted_at: submittedAt, updated_at: submittedAt })
@@ -1040,6 +1014,32 @@ if (body.action === "attempt_start") {
           return json({ error: "This assessment has already been submitted and the official attempt is locked." }, 409);
         }
         return json({ error: "We could not confirm your submission. Your attempt was not marked as failed; please retry or contact T4SC support." }, 503);
+      }
+
+      const scoreRecord = {
+        application_id: application.id,
+        pathway: body.pathway === "practical" ? "practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level) : pathway,
+        department,
+        experience_route: level,
+        score_status: "scored",
+        raw_score: scored.score,
+        raw_maximum: scored.maximum,
+        weighted_score: scored.percentage,
+        weighted_maximum: 100,
+        criterion_scores: scored.evidence,
+        evidence: [{ source: "server_auto_rubric", objectiveScore: scored.objectiveScore, objectiveMaximum: scored.objectiveMaximum, rubricScore: scored.rubricScore, rubricMaximum: scored.rubricMaximum }],
+        confidence: 0.85,
+        bank_version: bankRecord?.bank_version ?? "current-screening-bank",
+        rubric_version: scoringVersion,
+        evaluator_version: scoringVersion,
+        ruleset_version: "t4sc-admissions-pass-70-v1",
+        scored_at: new Date().toISOString(),
+      };
+      const { error: scoreSaveError } = await db.from("assessment_score_records")
+        .upsert(scoreRecord, { onConflict: "application_id,pathway" });
+      if (scoreSaveError) {
+        await db.from("assessment_submissions").update({ scoring_status: "score_save_failed" }).eq("id", saved.id);
+        return json({ ...receipt(saved, pathway), warning: "Your submission was received, but the score could not be saved. Please refresh the portal shortly." }, 201);
       }
 
       if (activeAttempt && activeAttempt.status === "active") {
