@@ -1078,7 +1078,7 @@ if (body.action === "attempt_start") {
           const departmentScore = byPath.get("department: " + department);
           const practical = byPath.get("practical:" + department + ":" + (level === "Advanced" ? "Experienced" : level));
           if (general !== undefined && departmentScore !== undefined && practical !== undefined) {
-            const overall = Math.round((general * 0.2) + (departmentScore * 0.3) + (practical * 0.5));
+            const overall = Math.round((general * 0.35) + (departmentScore * 0.25) + (practical * 0.4));
             const passed = overall >= 70 && general >= 50 && departmentScore >= 50 && practical >= 50;
             const nextAdmissionStatus = passed ? "admitted" : "not_selected";
             const { data: admissionRow } = await db.from("application_admissions")
