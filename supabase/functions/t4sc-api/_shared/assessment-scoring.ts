@@ -24,7 +24,17 @@ export function scoreAssessment(pathway: string, answers: Record<string, unknown
   const mc = answers.multipleChoice && typeof answers.multipleChoice === "object" && !Array.isArray(answers.multipleChoice)
     ? answers.multipleChoice as Record<string, unknown> : {};
   const ids = Object.keys(mc);
-  const objectiveMaximum = ids.length;
+  const expectedIds = pathway === "general"
+    ? ["q1","q2","q3","q4","q5","q6"]
+    : pathway.startsWith("department:")
+      ? ["q0","q1","q2"]
+      : [];
+  if (ids.length !== expectedIds.length || expectedIds.some(id => !Object.prototype.hasOwnProperty.call(mc, id)) ||
+      ids.some(id => !expectedIds.includes(id)) ||
+      ids.some(id => typeof mc[id] !== "string" || !/^[0-3]$/.test(mc[id] as string))) {
+    throw new Error("The submitted objective answers do not match the official question set.");
+  }
+  const objectiveMaximum = expectedIds.length;
   const objectiveScore = ids.filter(id => mc[id] === "0").length;
   const evidence: AutoScoreResult["evidence"] = [];
   let rubricScore = 0;
