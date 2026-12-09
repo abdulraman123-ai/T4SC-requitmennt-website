@@ -172,3 +172,23 @@ This is a shared server-to-server secret, not an applicant credential. It must n
 RLS advisor notices stating “RLS enabled, no policy” are informational for the protected assessment tables: browser roles have no table grants and the private Edge Function uses the server-managed service-role credential. Do not add broad authenticated policies just to silence the notices.
 
 This is a partial implementation foundation, not a statement that T4SC is ready to accept or decide a live admissions cohort.
+
+
+## 6. Reviewer workspace
+
+The private `/admin` workspace now authenticates the signed-in account and retrieves applicant records only through the server-side reviewer API. The Edge Function checks the active `reviewer_memberships` role on every request; the live database currently has two active `admissions_admin` memberships. The page displays application details, submission/scoring states, reviewer notes and status history. Admissions administrators can add internal notes and record only non-final progress stages. It does not permit staff to edit marks or issue final admissions decisions.
+
+Reviewer list/detail actions are read-only and available in preview. Reviewer note and status mutations are blocked in preview by the deployment write guard.
+
+## 7. Current live launch gates
+
+- 26 assessment-bank records exist in the private database; all are `draft_not_approved` and marked `blocked_until_approval` for applicant exposure.
+- The 42 legacy objective answer-key rows are samples only; they cannot support final admissions scoring.
+- The live database has no active admissions cycle, no admissions state records and no formal offers.
+- New assessment attempts are now blocked server-side unless the matching bank is approved and a cycle is active. An existing attempt can still be resumed to preserve its checkpoint.
+- Assessment submission requires a verified applicant account and official attempt credentials.
+- Numeric qualification thresholds remain draft values; the weighted scoring module is not enabled for live decisions.
+- Written/practical rubric evaluation still needs independently marked reference samples and route calibration.
+- Telegram access remains fail-closed until the configured invitation is verified as Request-to-Join and an accepted formal offer exists.
+- Supabase leaked-password protection remains disabled and must be enabled in project Auth settings before a full live intake.
+- The Vercel team is on the Hobby plan; confirm the project's exact use complies with the plan before treating this as a production admissions service.
