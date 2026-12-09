@@ -9,6 +9,7 @@ const allowedActions = new Set([
   "reviewer_detail",
   "reviewer_add_note",
   "reviewer_set_status",
+  "reviewer_score_submission",
 ]);
 const noStore = { "Cache-Control": "no-store, max-age=0" };
 
