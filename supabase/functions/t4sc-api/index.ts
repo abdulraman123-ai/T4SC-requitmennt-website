@@ -447,6 +447,13 @@ Deno.serve(async (request: Request) => {
           status: "submitted",
         }).select("reference").single();
         if (error) return json({ error: "We could not save your application. Please try again later." }, 503);
+        const { data: cycle } = await db.from("admission_cycles").select("id").eq("status", "active").limit(1).maybeSingle();
+        await db.from("application_admissions").upsert({
+          application_id: data.id, cycle_id: cycle?.id ?? null, status: "application_received",
+          primary_department: app.primaryDepartment, alternative_department: app.alternativeDepartment,
+          active_department: app.primaryDepartment, experience_route: app.experienceLevel,
+          ruleset_version: "t4sc-admissions-pass-70-v1", updated_at: new Date().toISOString(),
+        }, { onConflict: "application_id" });
         return json({ reference: data.reference }, 201);
       }
 
