@@ -15,7 +15,7 @@ const labels: Record<string, string> = {
   practical_task: "Practical task",
   clarification: "Clarification",
   under_review: "Under review",
-  admitted: "Admitted",
+  admitted: "Passed — admitted",
   conditional_foundation: "Conditional / Foundation",
   waitlisted: "Waitlisted",
   not_selected: "Not selected",
@@ -152,9 +152,11 @@ export default function Portal() {
           <div className="status-date">Last updated: {new Date(status.updated_at || status.created_at).toLocaleString()}</div>
           {admissions && (
             <div className="notice-panel" style={{ marginTop: 18 }}>
-              <b>Admissions progress: {String(admissions.status).replaceAll("_", " ")}</b>
-              {admissions.activeDepartment && <p>Current department: {admissions.activeDepartment}</p>}
-              <p className="small-note">This status is generated from your private admissions record.</p>
+              <b>Admissions result: {admissions.status === "admitted" ? "PASSED" : admissions.status === "not_selected" ? "NOT PASSED" : String(admissions.status).replaceAll("_", " ")}</b>
+              {admissions.activeDepartment && <p>Department: {admissions.activeDepartment}</p>}
+              {admissions.scoreSnapshot?.overall !== undefined && <p>Your overall score: <b>{admissions.scoreSnapshot.overall}/100</b></p>}
+              {admissions.scoreSnapshot && <p className="small-note">Stage scores — Common: {admissions.scoreSnapshot.general ?? "—"}%; Department: {admissions.scoreSnapshot.department ?? "—"}%; Practical: {admissions.scoreSnapshot.practical ?? "—"}%.</p>}
+              <p className="small-note">Your answers are scored automatically when each stage is submitted.</p>
             </div>
           )}
           {offer && (
@@ -180,11 +182,11 @@ export default function Portal() {
           )}
           <p className="small-note">This status is private. The admissions team will communicate decisions through the contact route supplied in your application.</p>
 
-          {isOfferAcceptedForCommunity(admissions?.status, offer?.status) && (
+          {(admissions?.status === "admitted" || isOfferAcceptedForCommunity(admissions?.status, offer?.status)) && (
             <div className="community-access-card">
               <span className="section-kicker">WELCOME TO T4SC</span>
               <h3>Welcome to T4SC</h3>
-              <p>You have accepted your T4SC admission offer. Your next step is to join the official Telegram community to access your department spaces and community announcements.</p>
+              <p>You passed the T4SC assessment. Your next step is to join the official Telegram community to access your department spaces and community announcements.</p>
               <p className="small-note">Your request to join may be reviewed by a T4SC administrator before access is granted.</p>
               <a className="button" href="/api/community-access" target="_blank" rel="noopener noreferrer">
                 Join T4SC Community <ArrowUpRight size={15} />
