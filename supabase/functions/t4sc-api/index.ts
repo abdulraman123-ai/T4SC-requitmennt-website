@@ -193,7 +193,7 @@ Deno.serve(async (request: Request) => {
       }, 200);
     }
 
-    if (["reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status"].includes(body.action)) {
+    if (["reviewer_list", "reviewer_detail", "reviewer_add_note", "reviewer_set_status", "reviewer_score_submission"].includes(body.action)) {
       if (!authenticatedApplicant) {
         return json({ error: "Sign in with an authorised T4SC reviewer account." }, 401);
       }
@@ -278,6 +278,31 @@ Deno.serve(async (request: Request) => {
           statusHistory: historyResult.data ?? [],
           reviewerRole: membership.role,
         });
+      }
+
+      if (body.action === "reviewer_score_submission") {
+        const pathway = typeof body.pathway === "string" ? body.pathway.trim() : "";
+        const rawScore = Number(body.rawScore);
+        const rawMaximum = Number(body.rawMaximum);
+        const evidence = typeof body.evidence === "string" ? body.evidence.trim() : "";
+        if (!pathway || pathway.length > 160 || !Number.isFinite(rawScore) || !Number.isFinite(rawMaximum) || rawMaximum <= 0 || rawScore < 0 || rawScore > rawMaximum || evidence.length < 20 || evidence.length > 4000) {
+          return json({ error: "Enter a valid score, maximum and at least 20 characters of evidence." }, 400);
+        }
+        const { data: submission, error: submissionError } = await db.from("assessment_submissions").select("id,pathway,level,application_id,submitted_at").eq("application_id", application.id).eq("pathway", pathway).maybeSingle();
+        if (submissionError || !submission) return json({ error: "The submitted assessment could not be found." }, 404);
+        const weightedScore = Math.round((rawScore / rawMaximum) * 10000) / 100;
+        const now = new Date().toISOString();
+        const { error: scoreError } = await db.from("assessment_score_records").upsert({
+          application_id: application.id, pathway, department: application.department, experience_route: application.assessment_level,
+          score_status: "reviewed", raw_score: rawScore, raw_maximum: rawMaximum, weighted_score: weightedScore, weighted_maximum: 100,
+          criterion_scores: [], evidence: [{ type: "reviewer_rationale", text: evidence, reviewer_id: authenticatedApplicant.id, reviewer_email: authenticatedApplicant.email }],
+          confidence: null, bank_version: null, rubric_version: "reviewer-marked-v1", evaluator_version: "human-review-v1",
+          ruleset_version: "stage-score-v1", failure_code: null, scored_at: now, updated_at: now,
+        }, { onConflict: "application_id,pathway" });
+        if (scoreError) return json({ error: "The score could not be saved. No result was changed." }, 503);
+        const { error: submissionUpdateError } = await db.from("assessment_submissions").update({ score: weightedScore, scoring_status: "reviewed_scored", scoring_version: "human-review-v1" }).eq("id", submission.id);
+        if (submissionUpdateError) return json({ error: "The score was recorded, but the submission summary could not be refreshed. Reload the application before scoring again." }, 503);
+        return json({ saved: true, pathway, rawScore, rawMaximum, weightedScore, scoredAt: now });
       }
 
       if (body.action === "reviewer_set_status") {
