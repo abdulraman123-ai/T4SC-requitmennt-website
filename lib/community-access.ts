@@ -1,5 +1,5 @@
 export function isOfferAcceptedForCommunity(admissionsStatus: unknown, offerStatus: unknown): boolean {
-  return admissionsStatus === "offer_accepted" && offerStatus === "accepted";
+  return admissionsStatus === "admitted" || (admissionsStatus === "offer_accepted" && offerStatus === "accepted");
 }
 
 /**
