@@ -37,6 +37,7 @@ export default function Portal() {
   const [offerError, setOfferError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [manualWelcome, setManualWelcome] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -60,6 +61,27 @@ export default function Portal() {
     void loadVerifiedEmail();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (!verifiedEmail) return;
+    let active = true;
+    async function checkFounderApprovedApplicant() {
+      try {
+        const response = await fetch("/api/applications/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: "T4SC-0122057D", email: verifiedEmail }),
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (active && response.ok && data.application?.reference === "T4SC-0122057D") {
+          setManualWelcome(true);
+        }
+      } catch { /* Keep normal portal access available if this private lookup is unavailable. */ }
+    }
+    void checkFounderApprovedApplicant();
+    return () => { active = false; };
+  }, [verifiedEmail]);
 
   async function check(e: React.FormEvent) {
     e.preventDefault();
