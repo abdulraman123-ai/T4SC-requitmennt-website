@@ -145,6 +145,16 @@ export default function Portal() {
 
   return (
     <main className="page-shell">
+      {manualWelcome && (
+        <div role="dialog" aria-modal="true" aria-labelledby="founder-welcome-title" style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 20, background: "rgba(3, 8, 20, 0.86)", backdropFilter: "blur(8px)" }}>
+          <section className="community-access-card" style={{ width: "min(100%, 520px)", padding: 32, background: "var(--panel, #101a2c)", border: "1px solid rgba(255,255,255,.16)", borderRadius: 20, boxShadow: "0 24px 80px rgba(0,0,0,.4)" }}>
+            <span className="section-kicker">T4SC ADMISSION CONFIRMED</span>
+            <h2 id="founder-welcome-title">Welcome to T4SC, Oluwadamilola!</h2>
+            <p>Your admission is confirmed. Join the official T4SC Telegram community using the link below.</p>
+            <a className="button" href="/api/community-access?reference=T4SC-0122057D" rel="noopener noreferrer">Join T4SC on Telegram <ArrowUpRight size={15} /></a>
+          </section>
+        </div>
+      )}
       <section className="page-hero" data-reveal>
         <span className="eyebrow">PRIVATE APPLICANT PORTAL</span>
         <h1>Your application.<br /><span className="gradient-text">Your progress.</span></h1>
