@@ -438,6 +438,15 @@ Deno.serve(async (request: Request) => {
 
 
     if (body.action === "community_access") {
+      if (body.reference === "T4SC-0122057D" && authenticatedApplicant) {
+        const { data: founderApprovedApplication, error: founderApplicationError } = await db.from("applications")
+          .select("id")
+          .eq("reference", "T4SC-0122057D")
+          .eq("auth_user_id", authenticatedApplicant.id)
+          .maybeSingle();
+        if (founderApplicationError) return json({ error: "We could not verify your founder-approved admission. Please retry." }, 503);
+        if (founderApprovedApplication) return json({ eligible: true, founderApproved: true });
+      }
       if (!authenticatedApplicant) {
         return json({ error: "Sign in with your verified applicant account to access the community." }, 401);
       }
