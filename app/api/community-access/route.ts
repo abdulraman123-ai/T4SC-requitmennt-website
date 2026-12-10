@@ -30,7 +30,8 @@ export async function GET(request: Request) {
     );
   }
 
-  const authorization = await callT4SCApi("community_access", {}, applicant.accessToken);
+  const reference = new URL(request.url).searchParams.get("reference")?.trim().toUpperCase();
+  const authorization = await callT4SCApi("community_access", reference ? { reference } : {}, applicant.accessToken);
   if (authorization.status !== 200 || authorization.data.eligible !== true) {
     return NextResponse.json(
       { error: "Community access is available only to the owner of an application with an accepted T4SC offer." },
