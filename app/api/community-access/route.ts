@@ -45,10 +45,10 @@ export async function GET(request: Request) {
     return pendingSetupRedirect(request);
   }
 
-  // The URL is kept server-side and is enabled only after Telegram's
-  // Request Admin Approval flow has been manually tested and old open links
-  // have been revoked.
-  if (process.env.T4SC_TELEGRAM_JOIN_REQUESTS_CONFIRMED !== "true") {
+  // The founder-approved first applicant has an explicit one-person exception.
+  // All other applicants still require the normal Telegram join-request rollout flag.
+  const founderApproved = reference === "T4SC-0122057D" && authorization.data.founderApproved === true;
+  if (!founderApproved && process.env.T4SC_TELEGRAM_JOIN_REQUESTS_CONFIRMED !== "true") {
     return pendingSetupRedirect(request);
   }
 
